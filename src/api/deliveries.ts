@@ -5,7 +5,10 @@ import { api, isNetworkError } from './client';
  * PATCH /couriers/me/availability, GET /couriers/me/active-delivery.
  */
 
-export type AvailableDelivery = {
+/** Ce que touche le livreur : frais moins commission Malaw. Estimé tant que la course n'est pas livrée, 0 si annulée. */
+type CourierEarning = { courierEarningXof: number };
+
+export type AvailableDelivery = CourierEarning & {
   id: string;
   status: string;
   distanceKm?: number;
@@ -25,7 +28,7 @@ export async function listAvailableDeliveries(): Promise<AvailableDelivery[]> {
   return data?.items ?? [];
 }
 
-export type DeliveryDetail = {
+export type DeliveryDetail = CourierEarning & {
   id: string;
   status: string;
   createdAt: string;
@@ -89,7 +92,7 @@ export function getActiveDelivery() {
   return api('/couriers/me/active-delivery');
 }
 
-export type ActiveDelivery = {
+export type ActiveDelivery = CourierEarning & {
   id: string;
   status: string;
   createdAt: string;

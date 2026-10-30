@@ -70,7 +70,7 @@ export default function ConfirmationLivraisonScreen() {
   // rentrait chez lui avec un repas à livrer.
   const remaining = activeDeliveries.filter((d) => d.id !== deliveryId);
   const duration = formatDuration(delivery?.createdAt, delivery?.deliveredAt);
-  const fee = delivery?.order?.deliveryFee;
+  const fee = delivery?.courierEarningXof;
 
   return (
     <SafeAreaView style={styles.container}>

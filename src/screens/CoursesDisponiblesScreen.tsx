@@ -187,8 +187,8 @@ export default function CoursesDisponiblesScreen() {
                     <Text style={styles.courseStatValue}>{d.distanceKm != null ? `${d.distanceKm} km` : '—'}</Text>
                   </View>
                   <View style={{ alignItems: 'flex-end' }}>
-                    <Text style={styles.courseStatLabel}>Frais de livraison</Text>
-                    <Text style={styles.courseStatValueGold}>{fmt(d.order.deliveryFee)} FCFA</Text>
+                    <Text style={styles.courseStatLabel}>Votre gain</Text>
+                    <Text style={styles.courseStatValueGold}>{fmt(d.courierEarningXof)} FCFA</Text>
                   </View>
                 </View>
 

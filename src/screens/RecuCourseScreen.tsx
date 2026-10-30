@@ -65,6 +65,12 @@ export default function RecuCourseScreen() {
   const acceptedAt = fmtDateTime(delivery?.createdAt);
   const statusLabel = delivery ? (STATUS_LABELS[delivery.status] ?? delivery.status) : null;
   const isDelivered = delivery?.status === 'DELIVERED';
+  // Le serveur donne les frais et le gain ; la différence est la commission
+  // Malaw, affichée pour que le livreur comprenne l'écart.
+  const commission =
+    delivery && order && delivery.status !== 'CANCELLED'
+      ? Math.max(0, order.deliveryFee - delivery.courierEarningXof)
+      : 0;
 
   const share = async () => {
     if (!delivery || !order) return;
@@ -76,6 +82,8 @@ export default function RecuCourseScreen() {
       `Livraison : ${order.deliveryAddress.line}`,
       deliveredAt ? `Livrée le ${deliveredAt}` : `Course acceptée le ${acceptedAt ?? '—'}`,
       `Frais de livraison : ${fmtXof(order.deliveryFee)}`,
+      `Commission Malaw : ${fmtXof(commission)}`,
+      `${isDelivered ? 'Gain crédité' : 'Gain prévu'} : ${fmtXof(delivery.courierEarningXof)}`,
     ];
     try {
       await Share.share({ message: lines.join('\n') });
@@ -124,8 +132,11 @@ export default function RecuCourseScreen() {
 
           {/* Amount */}
           <View style={styles.amountBlock}>
-            <Text style={styles.amountLabel}>FRAIS DE LIVRAISON</Text>
-            <Text style={styles.amountValue}>{fmtXof(order.deliveryFee)}</Text>
+            <Text style={styles.amountLabel}>{isDelivered ? 'GAIN CRÉDITÉ' : 'GAIN PRÉVU'}</Text>
+            <Text style={styles.amountValue}>{fmtXof(delivery.courierEarningXof)}</Text>
+            <Text style={styles.amountDate}>
+              Frais de livraison {fmtXof(order.deliveryFee)} − commission Malaw {fmtXof(commission)}
+            </Text>
             {deliveredAt ? <Text style={styles.amountDate}>{deliveredAt}</Text> : null}
           </View>
 

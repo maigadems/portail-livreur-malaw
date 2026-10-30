@@ -192,7 +192,9 @@ export default function AlerteCourseScreen() {
 
   const restaurant = detail?.order.restaurant;
   const address = detail?.order.deliveryAddress;
-  const fee = detail?.order.deliveryFee ?? params?.earnings ?? null;
+  // Gain net seulement : l'événement temps réel ne porte que les frais bruts
+  // (`params.earnings`), commission non déduite — on attend le détail.
+  const fee = detail?.courierEarningXof ?? null;
   const distanceKm = params?.distanceKm;
   const hasCoords =
     restaurant?.latitude != null && restaurant?.longitude != null
@@ -238,9 +240,9 @@ export default function AlerteCourseScreen() {
             <Text style={styles.badgeText}>NOUVELLE COURSE DISPONIBLE</Text>
           </Animated.View>
 
-          {/* Frais de livraison — 100 % reversés au livreur */}
+          {/* Gain net : frais de livraison moins la commission Malaw */}
           <View style={styles.earningsBlock}>
-            <Text style={styles.earningsLabel}>Frais de livraison</Text>
+            <Text style={styles.earningsLabel}>Votre gain</Text>
             <View style={styles.earningsRow}>
               {fee != null ? (
                 <>

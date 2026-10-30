@@ -133,7 +133,7 @@ export default function DetailLivraisonScreen() {
           <View style={styles.earningCard}>
             <Text style={styles.earningLabel}>VOTRE GAIN</Text>
             <Text style={styles.earningValue}>
-              {delivery.status === 'CANCELLED' ? '0' : fmt(delivery.order.deliveryFee)} FCFA
+              {fmt(delivery.courierEarningXof)} FCFA
             </Text>
           </View>
 

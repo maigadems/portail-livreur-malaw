@@ -63,7 +63,7 @@ export default function HistoriqueScreen() {
     return d.toDateString() === now.toDateString();
   };
   const todayDelivered = deliveries.filter((d) => d.status === 'DELIVERED' && isToday(d.deliveredAt));
-  const todayEarnings = todayDelivered.reduce((sum, d) => sum + d.order.deliveryFee, 0);
+  const todayEarnings = todayDelivered.reduce((sum, d) => sum + d.courierEarningXof, 0);
   // "Récentes" = livraisons terminées (livrées/annulées), les courses en
   // cours sont dans leur propre section.
   const finished = deliveries.filter((d) => !ACTIVE.includes(d.status)).slice(0, 10);
@@ -173,7 +173,7 @@ export default function HistoriqueScreen() {
                       </View>
                     </View>
                     <View style={styles.suggestFee}>
-                      <Text style={styles.suggestFeeValue}>{fmt(suggested.order.deliveryFee)}</Text>
+                      <Text style={styles.suggestFeeValue}>{fmt(suggested.courierEarningXof)}</Text>
                       <Text style={styles.suggestFeeUnit}>FCFA</Text>
                     </View>
                   </View>
@@ -219,7 +219,7 @@ export default function HistoriqueScreen() {
                       </View>
                       <View style={styles.deliveryEarnings}>
                         <Text style={[styles.deliveryEarningsValue, { color: isCancelled ? Colors.muted : Colors.goldLight }]}>
-                          {isCancelled ? '0' : fmt(d.order.deliveryFee)}
+                          {fmt(d.courierEarningXof)}
                         </Text>
                         <Text style={styles.deliveryEarningsCurrency}>FCFA</Text>
                         <Text style={styles.deliveryChevron}>›</Text>

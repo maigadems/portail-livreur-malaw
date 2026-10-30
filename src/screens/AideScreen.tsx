@@ -41,11 +41,13 @@ const FAQS: Faq[] = [
     icon: '💰',
     question: 'Comment sont calculés mes gains ?',
     answer:
-      'Vous percevez 100 % des frais de livraison de chaque course livrée. '
-      + 'Le montant est crédité sur votre portefeuille Malaw dès que la remise '
-      + 'au client est confirmée par le code à 4 chiffres. Si le client a payé en '
-      + 'espèces, le montant encaissé pour le restaurant est déduit de votre '
-      + 'portefeuille, car vous le conservez en main propre.',
+      'Pour chaque course livrée, vous percevez les frais de livraison moins '
+      + 'une commission Malaw. Le gain net est affiché sur chaque course avant '
+      + 'que vous l’acceptiez, et le détail figure sur le reçu. Il est crédité '
+      + 'sur votre portefeuille Malaw dès que la remise au client est confirmée '
+      + 'par le code à 4 chiffres. Les commandes sont désormais payées en ligne ; '
+      + 'pour une ancienne commande payée en espèces, le montant encaissé pour le '
+      + 'restaurant est déduit de votre portefeuille, car vous le conservez en main propre.',
     link: { label: 'Voir mon portefeuille', screen: 'Wallet' },
   },
   {

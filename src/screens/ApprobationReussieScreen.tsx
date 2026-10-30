@@ -53,7 +53,7 @@ export default function ApprobationReussieScreen() {
             <Text style={styles.infoCardIcon}>💰</Text>
             <View style={styles.infoCardText}>
               <Text style={styles.infoCardTitle}>Vos gains</Text>
-              <Text style={styles.infoCardValue}>100 % des frais de livraison, crédités à chaque course livrée</Text>
+              <Text style={styles.infoCardValue}>Frais de livraison moins la commission Malaw, crédités à chaque course livrée</Text>
             </View>
           </View>
           <View style={styles.infoCardDivider} />

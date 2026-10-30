@@ -83,7 +83,7 @@ export default function DetailsHebdosScreen() {
       const slot = byKey.get(date.toDateString());
       if (!slot) return;
       slot.courses += 1;
-      slot.earnings += d.order.deliveryFee;
+      slot.earnings += d.courierEarningXof;
     });
     return slots;
   }, [delivered, weekStart, weekEnd]);

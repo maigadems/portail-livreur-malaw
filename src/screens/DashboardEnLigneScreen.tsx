@@ -439,8 +439,8 @@ export default function DashboardEnLigneScreen() {
                   </Text>
                 </View>
                 <View style={styles.courseStatRight}>
-                  <Text style={styles.courseStatLabel}>Frais de livraison</Text>
-                  <Text style={styles.courseStatValueGold}>{nearest.order.deliveryFee.toLocaleString()} FCFA</Text>
+                  <Text style={styles.courseStatLabel}>Votre gain</Text>
+                  <Text style={styles.courseStatValueGold}>{nearest.courierEarningXof.toLocaleString()} FCFA</Text>
                 </View>
               </View>
 

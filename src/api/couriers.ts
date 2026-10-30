@@ -18,6 +18,8 @@ export function getEarnings(): Promise<Earnings> {
 export type CourierDelivery = {
   id: string;
   status: string;
+  /** Gain réel (montant crédité) si livrée, estimé sinon, 0 si annulée. */
+  courierEarningXof: number;
   createdAt: string;
   deliveredAt: string | null;
   order: {

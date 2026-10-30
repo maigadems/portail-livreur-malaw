@@ -160,7 +160,7 @@ export default function MesCoursesScreen() {
                   </View>
 
                   <View style={styles.cardFoot}>
-                    <Text style={styles.fee}>{fmt(d.order.deliveryFee)} FCFA</Text>
+                    <Text style={styles.fee}>{fmt(d.courierEarningXof)} FCFA</Text>
                     <Text style={styles.resume}>{target.label} →</Text>
                   </View>
                 </TouchableOpacity>
