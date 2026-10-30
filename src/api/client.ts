@@ -1,17 +1,27 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { emitSessionExpired } from './sessionEvents';
+import { NETWORK_ERROR_MESSAGE, TIMEOUT_ERROR_MESSAGE, messageFor } from './errors';
 
 /**
- * Adresse de l'API.
- *
- * Surchargeable par `EXPO_PUBLIC_API_URL` (fichier `.env` à la racine de
- * l'app) pour viser un backend local pendant le développement, sans toucher
- * au code. Exemple : EXPO_PUBLIC_API_URL=http://192.168.1.10:3000/api
+ * Adresse de l'API, fournie par `EXPO_PUBLIC_API_URL` (fichier `.env` en
+ * développement, profil `eas.json` pour un build). Aucune adresse de
+ * production n'est codée en dur : un build sans variable viserait le mauvais
+ * serveur en silence, mieux vaut qu'il échoue tout de suite.
  *
  * Attention sur appareil physique : « localhost » désigne le téléphone
  * lui-même, il faut l'adresse réseau de la machine de développement.
  */
-export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://api.malaw.app/api';
+function readApiUrl(): string {
+  const url = process.env.EXPO_PUBLIC_API_URL?.trim();
+  if (!url) {
+    throw new Error(
+      'EXPO_PUBLIC_API_URL manquante : copiez .env.example en .env et renseignez l’adresse de l’API.',
+    );
+  }
+  return url.replace(/\/+$/, '');
+}
+
+export const API_URL = readApiUrl();
 
 const TOKEN_KEY = '@malaw-livreur/token';
 const REFRESH_KEY = '@malaw-livreur/refreshToken';
@@ -37,7 +47,7 @@ export async function getToken() {
   return AsyncStorage.getItem(TOKEN_KEY);
 }
 
-export async function getRefreshToken() {
+async function getRefreshToken() {
   return AsyncStorage.getItem(REFRESH_KEY);
 }
 
@@ -53,33 +63,52 @@ export async function clearSession() {
 // ---------- error type ----------
 
 export class ApiError extends Error {
+  /** 0 = le serveur n'a pas répondu (réseau coupé ou délai dépassé). */
   status: number;
+  /** Code stable du serveur (`INVALID_CREDENTIALS`…), ou `NETWORK` / `TIMEOUT`. */
+  code: string | null;
   body: unknown;
-  constructor(message: string, status: number, body: unknown) {
+  constructor(message: string, status: number, body: unknown, code: string | null = null) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.body = body;
+    this.code = code ?? (typeof (body as any)?.code === 'string' ? (body as any).code : null);
   }
 }
 
-function extractMessage(body: any, fallback: string): string {
-  if (!body) return fallback;
-  const msg = body.message;
-  if (Array.isArray(msg)) return msg.join('\n');
-  return msg || body.error || fallback;
+/** Vrai quand l'échec vient du réseau et non d'un refus du serveur. */
+export function isNetworkError(e: unknown): boolean {
+  return e instanceof ApiError && e.status === 0;
 }
 
 // ---------- core fetch wrapper ----------
 
-type RequestOptions = {
+export type RequestOptions = {
   method?: string;
   body?: unknown;
   token?: string | null;
   headers?: Record<string, string>;
+  /** Délai maximal d'attente de la réponse. 15 s par défaut, plus pour un dépôt de fichier. */
+  timeoutMs?: number;
 };
 
-async function rawRequest(path: string, { method = 'GET', body, token, headers }: RequestOptions = {}) {
+const DEFAULT_TIMEOUT_MS = 15_000;
+/**
+ * Pauses avant chaque nouvelle tentative d'une lecture. Sur réseau mobile,
+ * une requête perdue réussit très souvent à la seconde tentative.
+ */
+const RETRY_DELAYS_MS = [600, 1800];
+const RETRYABLE_STATUSES = new Set([0, 502, 503, 504]);
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function fetchOnce(
+  path: string,
+  { method = 'GET', body, token, headers, timeoutMs = DEFAULT_TIMEOUT_MS }: RequestOptions,
+) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   let res: Response;
   try {
     res = await fetch(`${API_URL}${path}`, {
@@ -90,9 +119,18 @@ async function rawRequest(path: string, { method = 'GET', body, token, headers }
         ...headers,
       },
       body: body != null ? JSON.stringify(body) : undefined,
+      signal: controller.signal,
     });
   } catch {
-    throw new ApiError('Impossible de joindre le serveur. Vérifiez votre connexion.', 0, null);
+    const timedOut = controller.signal.aborted;
+    throw new ApiError(
+      timedOut ? TIMEOUT_ERROR_MESSAGE : NETWORK_ERROR_MESSAGE,
+      0,
+      null,
+      timedOut ? 'TIMEOUT' : 'NETWORK',
+    );
+  } finally {
+    clearTimeout(timer);
   }
 
   const text = await res.text();
@@ -102,9 +140,28 @@ async function rawRequest(path: string, { method = 'GET', body, token, headers }
   }
 
   if (!res.ok) {
-    throw new ApiError(extractMessage(data, `Erreur ${res.status}`), res.status, data);
+    throw new ApiError(messageFor(res.status, data), res.status, data);
   }
   return data;
+}
+
+/**
+ * Une requête, retentée si c'est une lecture et que l'échec est transitoire.
+ * Une écriture n'est jamais rejouée automatiquement : le serveur a pu
+ * l'appliquer avant que la réponse se perde (une course acceptée deux fois,
+ * un retrait demandé deux fois).
+ */
+async function rawRequest(path: string, options: RequestOptions = {}) {
+  const isRead = (options.method ?? 'GET').toUpperCase() === 'GET';
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fetchOnce(path, options);
+    } catch (e) {
+      const retryable = e instanceof ApiError && RETRYABLE_STATUSES.has(e.status);
+      if (!isRead || !retryable || attempt >= RETRY_DELAYS_MS.length) throw e;
+      await sleep(RETRY_DELAYS_MS[attempt]);
+    }
+  }
 }
 
 let refreshing: Promise<string> | null = null;
@@ -113,7 +170,7 @@ async function refreshSession(): Promise<string> {
   if (!refreshing) {
     refreshing = (async () => {
       const refreshToken = await getRefreshToken();
-      if (!refreshToken) throw new ApiError('Session expirée', 401, null);
+      if (!refreshToken) throw new ApiError('Session expirée', 401, null, 'REFRESH_TOKEN_INVALID');
       const data = await rawRequest('/auth/refresh', { method: 'POST', body: { refreshToken } });
       await saveSession(data);
       return data.token as string;
@@ -123,31 +180,51 @@ async function refreshSession(): Promise<string> {
 }
 
 /**
- * Authenticated-aware request. Attaches the stored access token when present;
- * on a 401, tries one token refresh then replays the request.
+ * Un 401 ne veut pas toujours dire « jeton expiré » : le serveur l'utilise
+ * aussi pour un PIN actuel faux. Seul le code générique `UNAUTHORIZED`
+ * (posé par la garde JWT) justifie un renouvellement de session — sinon un
+ * PIN mal saisi déconnectait le livreur.
+ */
+function isExpiredToken(e: unknown): boolean {
+  return e instanceof ApiError && e.status === 401 && (e.code == null || e.code === 'UNAUTHORIZED');
+}
+
+/**
+ * Le renouvellement a-t-il été refusé par le serveur (session réellement
+ * perdue) ? Un échec réseau, un 429 ou un 5xx n'en dit rien : la session est
+ * peut-être encore valide, on la garde.
+ */
+function isSessionRejected(e: unknown): boolean {
+  return e instanceof ApiError && (e.status === 401 || e.status === 403);
+}
+
+/**
+ * Requête authentifiée. Joint le jeton stocké ; sur un jeton expiré, tente
+ * un renouvellement puis rejoue la requête une fois.
  */
 export async function api(path: string, options: RequestOptions = {}) {
   const token = await getToken();
   try {
     return await rawRequest(path, { ...options, token });
   } catch (e) {
-    if (e instanceof ApiError && e.status === 401 && token) {
-      try {
-        const newToken = await refreshSession();
-        return await rawRequest(path, { ...options, token: newToken });
-      } catch {
-        // Refresh échoué : session définitivement perdue → on prévient l'UI
-        // pour afficher une invite de reconnexion claire.
+    if (!token || !isExpiredToken(e)) throw e;
+
+    let newToken: string;
+    try {
+      newToken = await refreshSession();
+    } catch (refreshError) {
+      if (isSessionRejected(refreshError)) {
         await clearSession();
         emitSessionExpired();
         throw e;
       }
+      throw refreshError;
     }
-    throw e;
+    return rawRequest(path, { ...options, token: newToken });
   }
 }
 
-/** Unauthenticated request (login endpoint). */
+/** Requête sans session (connexion, inscription). */
 export function apiPublic(path: string, options: RequestOptions = {}) {
   return rawRequest(path, options);
 }

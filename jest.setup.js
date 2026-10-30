@@ -1,3 +1,6 @@
+// `client.ts` refuse de démarrer sans adresse d'API.
+process.env.EXPO_PUBLIC_API_URL = 'https://api.test/api';
+
 // Modules natifs absents de l'environnement Node des tests : on les remplace
 // par leurs simulations officielles, ou par un stockage en mémoire.
 jest.mock('@react-native-async-storage/async-storage', () =>

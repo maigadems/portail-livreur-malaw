@@ -14,6 +14,9 @@ import { api } from './client';
 
 export type UploadKind = 'avatar' | 'kyc';
 
+/** Une photo de plusieurs Mo en 3G met largement plus que le délai par défaut. */
+export const UPLOAD_TIMEOUT_MS = 90_000;
+
 export type UploadResult = {
   url: string;
   publicId: string;
@@ -24,7 +27,11 @@ export type UploadResult = {
 
 /** @param file data-URL base64, telle que produite par expo-image-manipulator. */
 export function uploadImage(file: string, kind: UploadKind = 'avatar') {
-  return api('/uploads/image', { method: 'POST', body: { file, kind } }) as Promise<UploadResult>;
+  return api('/uploads/image', {
+    method: 'POST',
+    body: { file, kind },
+    timeoutMs: UPLOAD_TIMEOUT_MS,
+  }) as Promise<UploadResult>;
 }
 
 /** Dépose une photo de profil et renvoie son URL. */

@@ -1,4 +1,5 @@
 import { api } from './client';
+import { UPLOAD_TIMEOUT_MS } from './uploads';
 
 /**
  * KYC livreur — dépôt des pièces justificatives et suivi de la candidature.
@@ -103,7 +104,8 @@ export function uploadDocument(input: {
   expiresAt?: string;
   reference?: string;
 }) {
-  return api('/couriers/me/documents', { method: 'POST', body: input });
+  // `file` peut être une data-URL de plusieurs Mo : délai d'un dépôt de fichier.
+  return api('/couriers/me/documents', { method: 'POST', body: input, timeoutMs: UPLOAD_TIMEOUT_MS });
 }
 
 /**
