@@ -11,6 +11,7 @@ import { getMyDeliveries, CourierDelivery } from '../api/couriers';
 import { Alert } from '../components/AppAlert';
 import {
   createDispute,
+  listMyDisputes,
   DISPUTE_CATEGORIES,
   DISPUTE_STATUS_LABELS,
   Dispute,
@@ -33,6 +34,18 @@ export default function LitigeScreen() {
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [dispute, setDispute] = useState<Dispute | null>(null);
+  // Signalements déjà déposés : sans cette liste, le livreur n'apprenait
+  // l'issue d'un litige que par une notification, facile à manquer.
+  const [myDisputes, setMyDisputes] = useState<Dispute[] | null>(null);
+  const [disputesError, setDisputesError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    listMyDisputes()
+      .then((items) => { if (active) setMyDisputes(items); })
+      .catch((e: any) => { if (active) setDisputesError(e?.message ?? 'Signalements indisponibles.'); });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     if (presetOrderId) return;
@@ -126,6 +139,36 @@ export default function LitigeScreen() {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
+        {/* Signalements déjà déposés, avec la réponse du support */}
+        {!presetOrderId && (disputesError || (myDisputes && myDisputes.length > 0)) ? (
+          <View style={styles.problemSection}>
+            <Text style={styles.sectionTitle}>MES SIGNALEMENTS</Text>
+            {disputesError ? (
+              <Text style={styles.emptyText}>{disputesError}</Text>
+            ) : (
+              <View style={styles.problemList}>
+                {myDisputes!.slice(0, 5).map((d) => (
+                  <View key={d.id} style={styles.courseItem}>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={styles.courseItemId}>
+                        #{d.id.slice(-8).toUpperCase()} · {DISPUTE_STATUS_LABELS[d.status] ?? d.status}
+                      </Text>
+                      <Text style={styles.courseItemName}>{d.subject}</Text>
+                      {d.resolution ? (
+                        <Text style={styles.courseItemMeta}>Réponse : {d.resolution}</Text>
+                      ) : (
+                        <Text style={styles.courseItemMeta}>
+                          Déposé le {new Date(d.createdAt).toLocaleDateString('fr-SN')}
+                        </Text>
+                      )}
+                    </View>
+                  </View>
+                ))}
+              </View>
+            )}
+          </View>
+        ) : null}
+
         {/* Course concernée — le litige y est rattaché côté serveur */}
         <View style={styles.problemSection}>
           <Text style={styles.sectionTitle}>COURSE CONCERNÉE</Text>

@@ -154,10 +154,6 @@ export function stopTracking() {
   }
 }
 
-/** État courant — utile pour l'affichage d'un indicateur de suivi. */
-export function trackingMode(): Mode {
-  return mode;
-}
 
 /**
  * Suivi local à cadence fine, pour piloter l'affichage de l'écran de

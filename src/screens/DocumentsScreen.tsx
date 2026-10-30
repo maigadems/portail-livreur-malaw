@@ -18,9 +18,9 @@ import {
   DocumentType,
 } from '../api/documents';
 import { captureDocument, pickDocumentFromLibrary } from '../utils/pickDocument';
-// Renommé : `uploadDocument` d'api/documents enregistre la pièce côté métier,
-// celui-ci ne fait que déposer le fichier sur le service d'hébergement.
-import { uploadDocument as uploadKycDocument } from '../api/uploads';
+// `uploadKycImage` dépose seulement le fichier ; `uploadDocument`
+// d'api/documents l'enregistre ensuite dans le dossier.
+import { uploadKycImage as uploadKycDocument } from '../api/uploads';
 import { Alert } from '../components/AppAlert';
 
 /**

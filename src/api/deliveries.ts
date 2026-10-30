@@ -87,11 +87,6 @@ export function setAvailability(available: boolean, coords?: { latitude: number;
   });
 }
 
-/** Course actuellement en cours pour ce livreur (ASSIGNED/PICKED_UP/IN_TRANSIT), ou null. */
-export function getActiveDelivery() {
-  return api('/couriers/me/active-delivery');
-}
-
 export type ActiveDelivery = CourierEarning & {
   id: string;
   status: string;

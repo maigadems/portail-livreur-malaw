@@ -134,6 +134,3 @@ export function cancelPayout(id: string): Promise<Payout> {
   return api(`/couriers/me/payouts/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
-export function savePayoutMethod(input: { method: PayoutMethod; destination: string }) {
-  return api('/couriers/me/payout-method', { method: 'PUT', body: input });
-}

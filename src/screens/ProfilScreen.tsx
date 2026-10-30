@@ -4,11 +4,14 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
-import { Colors, Radii } from '../constants/theme';
+import { Colors, Fonts, Radii } from '../constants/theme';
 import BottomNavBar from '../components/BottomNavBar';
 import LivreurAvatar from '../components/LivreurAvatar';
 import { getProfile, CourierProfile } from '../api/couriers';
 import { updateProfile } from '../api/auth';
+import { uploadAvatar } from '../api/uploads';
+import { unreadCount } from '../api/notifications';
+import { getApplication } from '../api/documents';
 import { pickAvatar } from '../utils/pickAvatar';
 import { Alert } from '../components/AppAlert';
 
@@ -21,25 +24,49 @@ export default function ProfilScreen() {
   const [profile, setProfile] = useState<CourierProfile | null>(null);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [savingAvatar, setSavingAvatar] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [unread, setUnread] = useState<number | null>(null);
+  // État réel du dossier : « attention » dès qu'une pièce est refusée,
+  // expirée ou expire bientôt. Null tant qu'il n'est pas connu.
+  const [docsState, setDocsState] = useState<'ok' | 'attention' | null>(null);
+  /** `isActive` : l'écran est-il encore affiché quand la réponse arrive ? */
+  const load = useCallback((isActive: () => boolean) => {
+    setLoadError(null);
+    getProfile().then((p) => {
+      if (!isActive()) return;
+      setProfile(p);
+      setAvatarUrl(p.avatarUrl ?? null);
+    }).catch((e: any) => {
+      if (isActive()) setLoadError(e?.message ?? 'Impossible de charger votre profil.');
+    });
+    // Compléments : leur échec masque seulement l'indicateur concerné.
+    unreadCount().then((n) => { if (isActive()) setUnread(n); }).catch(() => {});
+    getApplication().then(({ items }) => {
+      if (!isActive()) return;
+      const needsAction = items.some(
+        (d) => d.uploaded && (d.status === 'REJECTED' || d.status === 'EXPIRED' || d.expiringSoon),
+      );
+      setDocsState(needsAction ? 'attention' : 'ok');
+    }).catch(() => {});
+  }, []);
 
   useFocusEffect(useCallback(() => {
     let active = true;
-    getProfile().then((p) => {
-      if (!active) return;
-      setProfile(p);
-      setAvatarUrl(p.avatarUrl ?? null);
-    }).catch(() => {});
+    load(() => active);
     return () => { active = false; };
-  }, []));
+  }, [load]));
 
   const handleChangeAvatar = async () => {
     if (savingAvatar) return;
     try {
-      const uri = await pickAvatar();
-      if (!uri) return;
+      const dataUrl = await pickAvatar();
+      if (!dataUrl) return;
       setSavingAvatar(true);
-      await updateProfile({ avatarUrl: uri });
-      setAvatarUrl(uri);
+      // Le serveur n'enregistre qu'une image déjà déposée : on la dépose
+      // d'abord, puis on enregistre l'URL obtenue (comme ModifierProfil).
+      const url = await uploadAvatar(dataUrl);
+      await updateProfile({ avatarUrl: url });
+      setAvatarUrl(url);
     } catch (e: any) {
       Alert.alert('Photo de profil', e?.message ?? "Impossible de mettre à jour la photo.");
     } finally {
@@ -54,12 +81,18 @@ export default function ProfilScreen() {
     profile?.vehicleColor,
   ].filter(Boolean);
 
+  const unreadBadge = unread && unread > 0 ? (unread > 99 ? '99+' : String(unread)) : null;
   const menuItems = [
-    { label: 'Documents', icon: '📄', screen: 'StatutDocuments', badge: null, status: 'ok' },
+    {
+      label: 'Documents', icon: '📄', screen: 'StatutDocuments',
+      badge: docsState === 'attention' ? '!' : null,
+      status: docsState === 'ok' ? 'ok' : null,
+    },
     { label: 'Wallet & paiements', icon: '💳', screen: 'Wallet', badge: null, status: null },
     { label: 'Mes évaluations', icon: '⭐', screen: 'Evaluations', badge: null, status: null },
     { label: 'Historique', icon: '📋', screen: 'Historique', badge: null, status: null },
-    { label: 'Notifications', icon: '🔔', screen: 'Notifications', badge: '3', status: null },
+    { label: 'Mes signalements', icon: '🛟', screen: 'Litige', badge: null, status: null },
+    { label: 'Notifications', icon: '🔔', screen: 'Notifications', badge: unreadBadge, status: null },
     { label: 'Paramètres', icon: '⚙️', screen: 'Parametres', badge: null, status: null },
     { label: 'Aide & Support', icon: '❓', screen: 'Aide', badge: null, status: null },
   ];
@@ -79,6 +112,18 @@ export default function ProfilScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
+        {loadError ? (
+          <TouchableOpacity
+            style={styles.errorBanner}
+            onPress={() => load(() => true)}
+            accessibilityRole="button"
+            accessibilityLabel={`${loadError} Toucher pour réessayer.`}
+          >
+            <Text style={styles.errorBannerText}>{loadError}</Text>
+            <Text style={styles.errorBannerAction}>Réessayer</Text>
+          </TouchableOpacity>
+        ) : null}
+
         {/* Hero card */}
         <View style={styles.heroCard}>
           {/* Profile info */}
@@ -266,6 +311,14 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
     gap: 12,
   },
+  errorBanner: {
+    borderRadius: Radii.md,
+    backgroundColor: 'rgba(147,0,10,0.25)',
+    padding: 16,
+    gap: 6,
+  },
+  errorBannerText: { color: Colors.errorLight, fontSize: 14, fontFamily: Fonts.manrope.medium },
+  errorBannerAction: { color: Colors.goldLight, fontSize: 14, fontFamily: Fonts.manrope.bold },
   heroCard: {
     borderRadius: Radii.xl,
     backgroundColor: Colors.darkGreen,

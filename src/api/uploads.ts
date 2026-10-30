@@ -46,7 +46,7 @@ export async function uploadAvatar(dataUrl: string): Promise<string> {
  * Le service de documents accepte déjà une URL distante : en passant par
  * ici, la pièce n'est plus stockée en base64 dans la base de données.
  */
-export async function uploadDocument(dataUrl: string): Promise<string> {
+export async function uploadKycImage(dataUrl: string): Promise<string> {
   const { url } = await uploadImage(dataUrl, 'kyc');
   return url;
 }
