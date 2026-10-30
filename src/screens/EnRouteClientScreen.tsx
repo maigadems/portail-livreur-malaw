@@ -213,7 +213,11 @@ const styles = StyleSheet.create({
   },
   /** Carte : fond plein écran, sous tout le reste. */
   mapFull: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
   /** Chrome (top bar, panneau client, actions) : flotte par-dessus la carte.
       `box-none` laisse les gestes de la carte (pan/zoom natif à venir) passer

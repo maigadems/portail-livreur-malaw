@@ -977,7 +977,11 @@ const styles = StyleSheet.create({
     fontFamily: 'Manrope_500Medium',
   },
   uploadOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
     backgroundColor: 'rgba(26,61,43,0.85)',
     alignItems: 'center',
     justifyContent: 'center',
