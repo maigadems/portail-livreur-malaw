@@ -19,7 +19,7 @@ const VEHICLES: { id: string; label: string; icon: string }[] = [
 export default function ProfilInscriptionScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { phone, otp } = route.params ?? {};
+  const { phone, signupToken } = route.params ?? {};
   const [prenom, setPrenom] = useState('');
   const [nom, setNom] = useState('');
   const [vehicleType, setVehicleType] = useState('moto');
@@ -44,7 +44,7 @@ export default function ProfilInscriptionScreen() {
       return;
     }
     navigation.navigate('CreerPin', {
-      phone, otp, name, vehicleType,
+      phone, signupToken, name, vehicleType,
       vehicleBrand: vehicleBrand.trim() || undefined,
       vehiclePlate: vehiclePlate.trim() || undefined,
       avatarUrl: avatar || undefined,

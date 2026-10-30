@@ -4,8 +4,9 @@ import { emitSessionEnded, emitSessionStarted } from './sessionEvents';
 /**
  * Auth livreur :
  * - Connexion : téléphone + PIN (POST /auth/login).
- * - Inscription : téléphone → OTP (POST /auth/send-otp), puis nom + PIN +
- *   véhicule → POST /auth/register-courier (crée un compte role=COURIER).
+ * - Inscription : téléphone → OTP (POST /auth/send-otp), code vérifié tout de
+ *   suite (POST /auth/verify-courier-otp → jeton d'inscription), puis nom +
+ *   PIN + véhicule → POST /auth/register-courier (crée un compte role=COURIER).
  *
  * L'envoi de SMS réel n'est pas actif (SMS_PROVIDER=stub, choix volontaire) :
  * send-otp renvoie devOtp dans la réponse, affiché à l'écran.
@@ -53,6 +54,18 @@ export function sendOtp(phone: string): Promise<{ success: boolean; devOtp?: str
   return apiPublic('/auth/send-otp', { method: 'POST', body: { phone } });
 }
 
+/**
+ * Vérifie le code dès sa saisie et renvoie un jeton d'inscription valable
+ * 30 minutes, à présenter à register-courier à la place du code.
+ * 409 ACCOUNT_EXISTS si un compte livreur existe déjà pour ce numéro.
+ */
+export function verifyCourierOtp(
+  phone: string,
+  otp: string,
+): Promise<{ signupToken: string; expiresInSec: number }> {
+  return apiPublic('/auth/verify-courier-otp', { method: 'POST', body: { phone, otp } });
+}
+
 /** Vérifie (avant le PIN) qu'un compte livreur existe pour ce numéro. */
 export function courierExists(phone: string): Promise<{ exists: boolean }> {
   return apiPublic('/auth/courier-exists', { method: 'POST', body: { phone } });
@@ -60,7 +73,8 @@ export function courierExists(phone: string): Promise<{ exists: boolean }> {
 
 export type CourierSignup = {
   phone: string;
-  otp: string;
+  /** Jeton renvoyé par verifyCourierOtp. */
+  signupToken: string;
   name: string;
   pin: string;
   vehicleType: string;

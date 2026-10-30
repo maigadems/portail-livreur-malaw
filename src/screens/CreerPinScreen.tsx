@@ -32,11 +32,11 @@ export default function CreerPinScreen() {
   const finishSignup = async (fullPin: string) => {
     setLoading(true);
     try {
-      // Inscription réelle : register-courier vérifie l'OTP, crée le compte
-      // COURIER (+ véhicule) et pose la session.
+      // Inscription réelle : register-courier contrôle le jeton délivré à
+      // l'écran OTP, crée le compte COURIER (+ véhicule) et pose la session.
       await registerCourier({
         phone: params.phone,
-        otp: params.otp,
+        signupToken: params.signupToken,
         name: params.name,
         pin: fullPin,
         vehicleType: params.vehicleType,
@@ -62,6 +62,12 @@ export default function CreerPinScreen() {
             { text: 'Se connecter', onPress: () => navigation.reset({ index: 0, routes: [{ name: 'Connexion' }] }) },
           ],
         );
+      } else if (e?.code === 'SIGNUP_TOKEN_INVALID') {
+        // Plus de 30 minutes depuis la vérification du numéro : il faut un
+        // nouveau code, donc repartir du numéro.
+        Alert.alert('Vérification expirée', e.message, [
+          { text: 'Recommencer', onPress: () => navigation.reset({ index: 0, routes: [{ name: 'Inscription' }] }) },
+        ]);
       } else {
         setError(e?.message ?? "L'inscription a échoué. Réessayez.");
       }

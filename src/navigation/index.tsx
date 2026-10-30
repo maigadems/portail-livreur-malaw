@@ -73,10 +73,12 @@ export type RootStackParamList = {
   Onboarding: undefined;
   // KYC — les données d'inscription circulent en params jusqu'à
   // register-courier (appelé à la fin de CreerPin).
-  ProfilInscription: { phone: string; otp: string };
+  // `signupToken` : preuve que le numéro a été vérifié (30 min), délivrée par
+  // l'écran OTP. Elle remplace le code lui-même jusqu'à register-courier.
+  ProfilInscription: { phone: string; signupToken: string };
   CreerPin: {
     phone: string;
-    otp: string;
+    signupToken: string;
     name: string;
     vehicleType: string;
     vehicleBrand?: string;

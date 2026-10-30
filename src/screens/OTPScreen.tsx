@@ -7,13 +7,16 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { Colors, Fonts, Radii } from '../constants/theme';
 import Button from '../components/ui/Button';
-import { sendOtp } from '../api/auth';
+import { sendOtp, verifyCourierOtp } from '../api/auth';
+import { Alert } from '../components/AppAlert';
 
 const { width } = Dimensions.get('window');
 const OTP_LENGTH = 6;
 
-// Inscription livreur : on ne vérifie PAS l'OTP ici (register-courier le fera
-// avec le nom + PIN). On collecte juste le code et on l'emmène en param.
+// Inscription livreur : le code est vérifié ICI, avant la saisie du profil.
+// Le serveur renvoie un jeton d'inscription (30 min) qui le remplace jusqu'à
+// la création du compte — un code faux ou expiré ne se découvre plus après
+// avoir tout rempli.
 export default function OTPScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
@@ -22,6 +25,8 @@ export default function OTPScreen() {
   const [countdown, setCountdown] = useState(59);
   const [canResend, setCanResend] = useState(false);
   const [devOtp, setDevOtp] = useState<string | undefined>(route.params?.devOtp);
+  const [verifying, setVerifying] = useState(false);
+  const [error, setError] = useState('');
   const inputRefs = useRef<(TextInput | null)[]>([]);
 
   useEffect(() => {
@@ -57,9 +62,28 @@ export default function OTPScreen() {
 
   const filled = otp.every(d => d !== '');
 
-  const submit = () => {
-    if (!filled) return;
-    navigation.replace('ProfilInscription', { phone, otp: otp.join('') });
+  const submit = async () => {
+    if (!filled || verifying) return;
+    setVerifying(true);
+    setError('');
+    try {
+      const { signupToken } = await verifyCourierOtp(phone, otp.join(''));
+      navigation.replace('ProfilInscription', { phone, signupToken });
+    } catch (e: any) {
+      // Un compte existe déjà : la connexion est le bon chemin, pas un
+      // nouveau code.
+      if (e?.code === 'ACCOUNT_EXISTS') {
+        Alert.alert('Compte existant', e.message, [
+          { text: 'Me connecter', onPress: () => navigation.replace('Connexion') },
+        ]);
+        return;
+      }
+      setError(e?.message ?? 'Code incorrect.');
+      setOtp(Array(OTP_LENGTH).fill(''));
+      inputRefs.current[0]?.focus();
+    } finally {
+      setVerifying(false);
+    }
   };
 
   return (
@@ -97,6 +121,7 @@ export default function OTPScreen() {
                   idx === otp.findIndex(d => !d) && styles.otpInputActive,
                 ]}
                 value={digit}
+                accessibilityLabel={`Chiffre ${idx + 1} sur ${OTP_LENGTH} du code`}
                 onChangeText={v => handleChange(v, idx)}
                 onKeyPress={e => handleKeyPress(e, idx)}
                 keyboardType="numeric"
@@ -123,11 +148,15 @@ export default function OTPScreen() {
             )}
           </View>
 
-          <Button label="Confirmer le code" onPress={submit} disabled={!filled} />
+          {error ? (
+            <Text style={styles.errorText} accessibilityLiveRegion="polite">{error}</Text>
+          ) : null}
+
+          <Button label="Confirmer le code" onPress={submit} disabled={!filled} loading={verifying} />
 
           <View style={styles.securityNote}>
             <Text style={styles.securityIcon}>🔒</Text>
-            <Text style={styles.securityText}>Code valable 10 minutes — Ne partagez jamais votre code</Text>
+            <Text style={styles.securityText}>Code valable 5 minutes — Ne partagez jamais votre code</Text>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -178,6 +207,7 @@ const styles = StyleSheet.create({
   resendRow: { alignItems: 'center' },
   resendCountdown: { fontSize: 14, color: Colors.greenMid, fontFamily: Fonts.manrope.medium },
   resendTimer: { fontFamily: Fonts.manrope.bold, color: Colors.cream },
+  errorText: { fontSize: 14, color: Colors.errorLight, fontFamily: Fonts.manrope.medium, textAlign: 'center' },
   resendActive: { fontSize: 15, color: Colors.goldLight, fontFamily: Fonts.manrope.bold, textDecorationLine: 'underline' },
   securityNote: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: 0.7 },
   securityIcon: { fontSize: 12 },
