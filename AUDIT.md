@@ -1,5 +1,10 @@
 # Audit — application mobile « Malaw Livreur » (`portail-livreur`)
 
+> **Mise à jour 2026-10-30 (fin de phase 2)** : le bilan de chaque constat, les
+> problèmes découverts pendant les corrections, ce qui reste et les tests à faire
+> sur appareil sont en [§9](#9-bilan-de-la-phase-2) et [§10](#10-tests-manuels-sur-appareil-réel).
+> Les sections 1 à 8 restent l'audit initial, inchangé.
+
 Date : 2026-10-30. Audit en lecture seule, aucun fichier de code modifié.
 Périmètre : `portail-livreur` (commit `1079a3f`, arbre propre) et les routes de
 `api backend` qu'il consomme (arbre **non commité** : 25 fichiers modifiés,
@@ -326,3 +331,113 @@ Chaque étape = un commit dans le dépôt concerné, après `tsc`, lint et tests
 6. **Valeurs à fournir** : numéro du support (WhatsApp et appel), URLs des CGU
    et de la politique de confidentialité, URL de l'API de production, compte
    Expo/EAS pour les builds.
+
+**Réponses (2026-10-30)** : 1. la commission de 150 FCFA est voulue ; 2. backend
+commité tel quel puis travail par-dessus ; 3. dépendances acceptées ; 4. pas de
+passage hors ligne automatique côté serveur ; 5. `signupToken` retenu ;
+6. valeurs reportées.
+
+---
+
+## 9. Bilan de la phase 2
+
+Commits `portail-livreur` : `cdd7a55` → `4ee732d` (10 étapes). Commits
+`api backend` : `bc69869`, `86700e0`, `a8d9d1e` (le commit `e74b4b4` est
+l'instantané de l'existant ; `bcfbd11` vient de la session « app client »).
+À l'arrivée : `npm run check` vert (typecheck, lint 0 erreur, 30 tests),
+bundle Android construit ; backend 117 tests verts.
+
+### 9.1 Constats de l'audit
+
+| Réf. | Statut | Correction |
+|---|---|---|
+| C-1 code faux / PIN faux = déconnexion | ✅ | API : 400 `DELIVERY_CODE_INVALID`. App : refresh seulement sur 401 `UNAUTHORIZED` (protège aussi `PIN_INCORRECT`) |
+| C-2 coupure pendant le refresh | ✅ | Session conservée sauf refus explicite du serveur ; délai de 15 s ; lectures retentées |
+| C-3 mise en ligne refusée | ✅ | `setAvailability` n'envoie que latitude/longitude |
+| C-4 flux temps réel coupé | ✅ | Socket unique, abonnement partagé à compteur, jeton relu à chaque reconnexion, `live` fondé sur l'accusé |
+| C-5 « Problème au restaurant » sans course | ✅ | Paramètres transmis depuis les deux écrans |
+| C-6 `tsc` cassé | ✅ | Positionnement explicite à la place d'`absoluteFillObject` |
+| I-1 gains bruts vs net | ✅ | `courierEarningXof` sur chaque course, gains totaux tirés du ledger, reçu détaillé (frais − commission) |
+| I-2 jetons en clair | ✅ | SecureStore, reprise automatique des anciens jetons |
+| I-3 déconnexion incomplète | ✅ | Hors ligne côté serveur d'abord, puis GPS arrêté, socket fermé, données du compte effacées |
+| I-4 annulation ignorée en trajet | ✅ | `useCourseGuard` sur les 5 écrans de trajet et de remise |
+| I-5 connexion sans aiguillage KYC | ✅ | `navigation/entry.ts` partagé avec le Splash |
+| I-6 photo de profil refusée | ✅ | Dépôt puis enregistrement de l'URL |
+| I-7 badge et statut en dur | ✅ | Non-lus réels, état réel du dossier, erreur + « Réessayer » |
+| I-8 OTP vérifié trop tard | ✅ | `POST /auth/verify-courier-otp` + `signupToken` 30 min |
+| I-9 restaurant complet exposé | ✅ | Sélection limitée (`COURIER_RESTAURANT_SELECT`) |
+| I-10 messages anglais | ✅ | Traduction par `code` (`src/api/errors.ts`) |
+| I-11 aucun filet qualité | ✅ | ESLint, Jest, scripts, `.env.example`, `eas.json`, README, plus d'URL en dur |
+| M-1 navigation non typée | 🟡 | Paramètres vérifiés sur les écrans corrigés ; `useNavigation<any>` reste ailleurs |
+| M-2 homonyme `uploadDocument` | ✅ | `uploadKycImage` |
+| M-3 code mort | ✅ | Retiré, sauf `getDocumentFile` / `deleteDocument` gardés pour l'écran de dossier |
+| M-4 motifs d'abandon dupliqués | ⏸ | Inchangé (priorité basse, liste identique au serveur) |
+| M-5 appels avant connexion | ✅ | Le contexte ne charge rien sans session |
+| M-6 accessibilité | 🟡 | Alerte de course, cases OTP, erreurs de chargement ; le reste des écrans n'a pas été repris |
+| M-7 semaine du dimanche | ✅ | Lundi |
+| M-8 `me()` à l'acceptation | ✅ | Identifiant de session |
+
+### 9.2 Découverts pendant les corrections
+
+| Gravité | Constat | Statut |
+|---|---|---|
+| **Critique (sécurité)** | Les routes livreur incluaient la commande entière, **`deliveryCodePlain` compris** : courses disponibles, en cours, historique et `GET /deliveries/:id`. Tout livreur validé pouvait lire le code de remise et confirmer une livraison sans le client. | ✅ `couriers/courier-view.ts` (`86700e0`) |
+| Important | `GET /deliveries/:id` refusait (403) une course encore libre : l'alerte de nouvelle course ne chargeait jamais son détail. | ✅ vue restreinte pour un livreur validé |
+| Important | Réponse perdue à l'acceptation, au départ ou à la remise : l'app annonçait un échec alors que le serveur avait enregistré l'action. | ✅ vérification de l'état réel avant de conclure |
+| Important | Vérification au restaurant : chaque retour sur l'écran décochait la liste. | ✅ |
+| Mineur | Texte « code valable 10 minutes » (5 en réalité), promesse « 100 % des frais » dans l'aide et l'accueil. | ✅ |
+| Contexte | La session « app client » a supprimé le paiement en espèces (`bcfbd11`). Les débits `CASH_COLLECTED` ne concernent plus que les anciennes commandes ; l'aide le dit. | — |
+
+### 9.3 Ce qui reste
+
+- **Valeurs à fournir** (reportées) : numéro du support (`AideScreen.tsx`, `SUPPORT_PHONE`),
+  URLs des CGU et de la confidentialité (`ParametresScreen.tsx`), URL de l'API de
+  production et compte EAS (variable `EXPO_PUBLIC_API_URL` des environnements `preview`/`production`).
+- **Pas encore vérifié de bout en bout** : aucun scénario n'a été joué avec le
+  backend réel et un téléphone dans cette phase (base Docker arrêtée côté
+  machine de développement). Les corrections sont couvertes par tests unitaires et
+  d'intégration simulés ; la liste du §10 est à jouer avant mise en production.
+- Typage de la navigation (`useNavigation<any>`) sur les écrans non repris ; accessibilité générale (libellés, tailles de police < 12 px).
+- 44 avertissements ESLint hérités (règles du React Compiler, variables inutilisées).
+- `SMS_PROVIDER=stub` : l'OTP s'affiche à l'écran — à basculer sur Twilio pour la production.
+
+---
+
+## 10. Tests manuels sur appareil réel
+
+À jouer sur un Android d'entrée de gamme en 3G, avec le backend accessible par
+l'adresse réseau, l'app client et la console admin ouvertes.
+
+**Inscription et dossier**
+1. Nouveau numéro → code saisi faux : message immédiat sur l'écran OTP, pas de passage au profil.
+2. Bon code, puis rester plus de 5 min sur le profil → l'inscription aboutit quand même.
+3. Numéro déjà livreur à l'écran OTP → proposition « Me connecter ».
+4. Pièces déposées en 3G (photo de plusieurs Mo) → pas d'abandon avant 90 s, message clair sinon.
+5. Connexion d'un livreur au dossier incomplet / en examen / refusé → arrive sur Documents / Attente / Refus, jamais sur le tableau de bord.
+
+**Session**
+6. Mettre à jour l'app depuis une version précédente avec un livreur connecté → reste connecté.
+7. Laisser l'app ouverte plus de 30 min, puis agir → pas de déconnexion.
+8. Mode avion pendant 1 min puis action → bandeau « Hors connexion », message réseau, session conservée ; au retour du réseau, bandeau retiré et état à jour.
+9. Déconnexion avec position active → la console admin montre le livreur hors ligne ; plus aucun ping GPS côté serveur.
+10. Changer le PIN avec un PIN actuel faux → « Code PIN incorrect », toujours connecté.
+
+**Service et courses**
+11. Passer en ligne avec la localisation autorisée → succès (échouait avant).
+12. Recevoir une alerte, la refuser ; en recevoir une deuxième puis une troisième → toutes arrivent (avant : plus rien après la première). Recommencer après 35 min d'inactivité.
+13. L'alerte affiche le restaurant, l'adresse et le **gain net** (frais − 150).
+14. Deux téléphones acceptent la même course → l'un réussit, l'autre lit « course prise ».
+15. Accepter avec le réseau coupé juste après l'appui → si le serveur a attribué la course, l'app l'ouvre au lieu d'afficher une erreur.
+16. Depuis « En route vers le restaurant » : « Signaler un problème » → la course est identifiée, le litige et l'abandon passent.
+17. Cocher des articles, ouvrir « Problème », revenir → les cases restent cochées.
+18. Le client annule pendant le trajet → alerte « Commande annulée », retour au tableau de bord.
+19. Code de remise faux → « Code incorrect… », livreur toujours connecté ; bon code → écran de fin avec le gain net.
+20. Après livraison : gain affiché = ligne du relevé (Transactions) = hausse du solde ; « Gains du jour » cohérent.
+
+**Sécurité**
+21. Avec un compte livreur, appeler `GET /api/deliveries/available` et `GET /api/deliveries/:id` (Swagger) pour une commande prête : aucun `deliveryCodePlain` ni `deliveryCodeHash` dans la réponse.
+
+**Divers**
+22. Profil : changer la photo → enregistrée ; badge Notifications = nombre réel ; pièce refusée → indicateur « ! ».
+23. Litige : la liste « Mes signalements » montre la réponse du support après résolution dans la console.
+24. TalkBack activé sur l'alerte de course : « Accepter la course, gain … francs CFA » annoncé.
