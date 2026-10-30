@@ -8,6 +8,7 @@ import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/nativ
 import { Colors, Radii } from '../constants/theme';
 import { Alert } from '../components/AppAlert';
 import { confirmDelivery, getOrder } from '../api/orders';
+import { isNetworkError } from '../api/client';
 import { useCourse } from '../context/CourseContext';
 
 const { width } = Dimensions.get('window');
@@ -67,18 +68,31 @@ export default function CodeConfirmationLivraisonScreen() {
     }
     const entered = code.join('');
     setVerifying(true);
-    try {
-      // Vérifié côté serveur (bcrypt contre le hash généré à
-      // READY_FOR_PICKUP) — jamais comparé en clair côté client.
-      await confirmDelivery(orderId, entered);
+    const finish = async () => {
       // La course quitte la liste active : le contexte doit le savoir avant
       // l'écran de fin, sinon il continuerait de la présenter comme en cours.
       await refresh().catch(() => {});
       navigation.replace('ConfirmationLivraison', { deliveryId, orderId });
+    };
+    try {
+      // Vérifié côté serveur (bcrypt contre le hash généré à
+      // READY_FOR_PICKUP) — jamais comparé en clair côté client.
+      await confirmDelivery(orderId, entered);
+      await finish();
     } catch (e: any) {
+      // Réponse perdue en route : le serveur a pu enregistrer la remise. Une
+      // nouvelle saisie échouerait alors (« déjà livrée »), on vérifie d'abord.
+      if (isNetworkError(e)) {
+        const latest = await getOrder(orderId).catch(() => null);
+        if (latest?.status === 'DELIVERED') {
+          await finish();
+          return;
+        }
+      }
       setError(true);
-      setErrorMessage(e?.status === 401 ? 'Code incorrect' : (e?.message ?? 'Code incorrect'));
-      setAttempts(a => a + 1);
+      setErrorMessage(e?.message ?? 'Code incorrect');
+      // Seul un code refusé compte comme une tentative, pas une coupure.
+      if (e?.code === 'DELIVERY_CODE_INVALID') setAttempts(a => a + 1);
       setCode(Array(CODE_LENGTH).fill(''));
       inputRefs.current[0]?.focus();
     } finally {
