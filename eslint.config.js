@@ -24,5 +24,9 @@ module.exports = defineConfig([
     languageOptions: {
       globals: { jest: 'readonly', describe: 'readonly', it: 'readonly', expect: 'readonly', beforeEach: 'readonly', afterEach: 'readonly' },
     },
+    rules: {
+      // Après jest.resetModules(), seul require() recharge un module neuf.
+      '@typescript-eslint/no-require-imports': 'off',
+    },
   },
 ]);

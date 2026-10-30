@@ -14,7 +14,7 @@ import { getDelivery, assignDelivery, DeliveryDetail, MAX_ACTIVE_DELIVERIES } fr
 import { ignoreDelivery } from '../api/ignoredDeliveries';
 import { subscribeCourierFeed } from '../api/realtime';
 import { getSettings } from '../api/settings';
-import { ApiError } from '../api/client';
+import { ApiError, getStoredUser } from '../api/client';
 import { useCourse } from '../context/CourseContext';
 import { Alert } from '../components/AppAlert';
 
@@ -157,8 +157,11 @@ export default function AlerteCourseScreen() {
     if (busy || atCapacity || !deliveryId) return;
     setBusy('accept');
     try {
-      const user = await me();
-      await assignDelivery(deliveryId, user.id);
+      // L'identifiant est déjà en session : un appel `me()` de plus coûtait
+      // un aller-retour au moment précis où un autre livreur peut gagner.
+      const stored = await getStoredUser<{ id?: string }>().catch(() => null);
+      const courierId = stored?.id ?? (await me()).id;
+      await assignDelivery(deliveryId, courierId);
       selectCourse(deliveryId);
       await refresh();
       done.current = true;

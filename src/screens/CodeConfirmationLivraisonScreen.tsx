@@ -10,6 +10,7 @@ import { Alert } from '../components/AppAlert';
 import { confirmDelivery, getOrder } from '../api/orders';
 import { isNetworkError } from '../api/client';
 import { useCourse } from '../context/CourseContext';
+import { useCourseGuard } from '../hooks/useCourseGuard';
 
 const { width } = Dimensions.get('window');
 const CODE_LENGTH = 4;
@@ -30,6 +31,7 @@ export default function CodeConfirmationLivraisonScreen() {
   const [attempts, setAttempts] = useState(0);
   const [verifying, setVerifying] = useState(false);
   const [order, setOrder] = useState<any>(null);
+  useCourseGuard(deliveryId, orderId);
   const inputRefs = useRef<(TextInput | null)[]>([]);
 
   useFocusEffect(useCallback(() => {

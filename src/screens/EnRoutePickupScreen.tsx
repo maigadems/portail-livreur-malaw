@@ -12,6 +12,7 @@ import StaticMap from '../components/StaticMap';
 import { getOrder } from '../api/orders';
 import { getRoute, GeoRoute } from '../api/location';
 import { getCurrentPosition } from '../services/locationTracking';
+import { useCourseGuard } from '../hooks/useCourseGuard';
 
 const { width, height } = Dimensions.get('window');
 
@@ -29,6 +30,7 @@ export default function EnRoutePickupScreen() {
   const [loading, setLoading] = useState(true);
   const [myPos, setMyPos] = useState<{ latitude: number; longitude: number } | null>(null);
   const [trip, setTrip] = useState<GeoRoute | null>(null);
+  useCourseGuard(deliveryId, orderId);
 
   useFocusEffect(useCallback(() => {
     let active = true;
@@ -148,7 +150,7 @@ export default function EnRoutePickupScreen() {
         <TouchableOpacity style={styles.contactBtn} onPress={() => navigation.navigate('Aide')}>
           <Text style={styles.contactBtnText}>📞 Contacter</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.reportBtn} onPress={() => navigation.navigate('ProblemePickup')}>
+        <TouchableOpacity style={styles.reportBtn} onPress={() => navigation.navigate('ProblemePickup', { deliveryId, orderId })}>
           <Text style={styles.reportBtnText}>⚠️ Signaler</Text>
         </TouchableOpacity>
       </View>

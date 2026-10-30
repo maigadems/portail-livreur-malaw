@@ -7,6 +7,7 @@ import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/nativ
 import { Colors, Radii } from '../constants/theme';
 import { getOrder } from '../api/orders';
 import { Alert } from '../components/AppAlert';
+import { useCourseGuard } from '../hooks/useCourseGuard';
 
 export default function AttenteClientScreen() {
   const navigation = useNavigation<any>();
@@ -16,6 +17,7 @@ export default function AttenteClientScreen() {
   const { deliveryId, orderId } = route.params ?? {};
   const [order, setOrder] = useState<{ customer?: { name: string | null; phone: string } | null; deliveryAddress?: { line: string } } | null>(null);
   const [loading, setLoading] = useState(true);
+  useCourseGuard(deliveryId, orderId);
   const [error, setError] = useState<string | null>(null);
 
   useFocusEffect(useCallback(() => {

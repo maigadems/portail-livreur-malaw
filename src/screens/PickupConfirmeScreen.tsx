@@ -7,6 +7,9 @@ import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/nativ
 import { Colors, Radii } from '../constants/theme';
 import { getOrder, startDelivery } from '../api/orders';
 import { Alert } from '../components/AppAlert';
+import { isNetworkError } from '../api/client';
+import { useCourse } from '../context/CourseContext';
+import { useCourseGuard } from '../hooks/useCourseGuard';
 
 const { width } = Dimensions.get('window');
 
@@ -22,6 +25,8 @@ export default function PickupConfirmeScreen() {
   const [loading, setLoading] = useState(true);
   const [confirming, setConfirming] = useState(false);
   const [bagSealed, setBagSealed] = useState(false);
+  const { refresh } = useCourse();
+  useCourseGuard(deliveryId, orderId);
 
   useFocusEffect(useCallback(() => {
     let active = true;
@@ -46,14 +51,29 @@ export default function PickupConfirmeScreen() {
   const confirmPickup = async () => {
     if (!allChecked || confirming) return;
     setConfirming(true);
+    const goToClient = async () => {
+      // Le contexte doit voir la course « en livraison » : c'est ce statut
+      // qui rouvre le bon écran depuis le tableau de bord ou « Mes courses ».
+      await refresh().catch(() => {});
+      navigation.replace('EnRouteClient', { deliveryId, orderId });
+    };
     try {
       // Le colis quitte le restaurant : la commande passe IN_TRANSIT côté
       // serveur, ce qui la rend visible côté client comme "en cours de
       // livraison" avec ce livreur.
       await startDelivery(orderId);
-      navigation.replace('EnRouteClient', { deliveryId, orderId });
+      await goToClient();
     } catch (e: any) {
-      Alert.alert('Erreur', e?.message ?? 'Impossible de démarrer la livraison.');
+      // Réponse perdue : le départ a peut-être été enregistré. Le refaire
+      // échouerait (« déjà en livraison »), on vérifie d'abord.
+      if (isNetworkError(e)) {
+        const latest = await getOrder(orderId).catch(() => null);
+        if (latest?.status === 'IN_TRANSIT') {
+          await goToClient();
+          return;
+        }
+      }
+      Alert.alert('Départ non enregistré', e?.message ?? 'Impossible de démarrer la livraison.');
     } finally {
       setConfirming(false);
     }
@@ -187,7 +207,7 @@ export default function PickupConfirmeScreen() {
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.problemBtn}
-          onPress={() => navigation.navigate('ProblemePickup')}
+          onPress={() => navigation.navigate('ProblemePickup', { deliveryId, orderId })}
         >
           <Text style={styles.problemBtnText}>⚠️  Un problème avec la commande ?</Text>
         </TouchableOpacity>

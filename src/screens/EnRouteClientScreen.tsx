@@ -12,6 +12,7 @@ import { getOrder } from '../api/orders';
 import { getRoute, GeoRoute } from '../api/location';
 import { getCurrentPosition, watchPositionLocally } from '../services/locationTracking';
 import { Alert } from '../components/AppAlert';
+import { useCourseGuard } from '../hooks/useCourseGuard';
 
 type OrderDetail = {
   customer: { name: string | null; phone: string } | null;
@@ -33,6 +34,7 @@ export default function EnRouteClientScreen() {
   const { deliveryId, orderId } = route.params ?? {};
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  useCourseGuard(deliveryId, orderId);
   const [myPos, setMyPos] = useState<{ latitude: number; longitude: number } | null>(null);
   const [trip, setTrip] = useState<GeoRoute | null>(null);
   const lastRouteAt = useRef(0);

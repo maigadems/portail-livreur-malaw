@@ -1,4 +1,4 @@
-import { api } from './client';
+import { api, isNetworkError } from './client';
 
 /**
  * Livraisons — GET /deliveries/available, POST /deliveries/:id/assign,
@@ -49,18 +49,38 @@ export function getDelivery(id: string): Promise<DeliveryDetail> {
   return api(`/deliveries/${encodeURIComponent(id)}`);
 }
 
-/** Le livreur accepte une course — POST /deliveries/:id/assign { courierId }. */
-export function assignDelivery(deliveryId: string, courierId: string) {
-  return api(`/deliveries/${encodeURIComponent(deliveryId)}/assign`, {
-    method: 'POST',
-    body: { courierId },
-  });
+/**
+ * Le livreur accepte une course — POST /deliveries/:id/assign { courierId }.
+ *
+ * Si la réponse se perd, le serveur a pu attribuer la course : annoncer un
+ * échec laisserait une course acceptée sans livreur qui le sache. On vérifie
+ * auprès de la liste de ses courses avant de conclure.
+ */
+export async function assignDelivery(deliveryId: string, courierId: string) {
+  try {
+    return await api(`/deliveries/${encodeURIComponent(deliveryId)}/assign`, {
+      method: 'POST',
+      body: { courierId },
+    });
+  } catch (e) {
+    if (isNetworkError(e)) {
+      const mine = await getActiveDeliveries().catch(() => null);
+      if (mine?.some((d) => d.id === deliveryId)) return mine.find((d) => d.id === deliveryId);
+    }
+    throw e;
+  }
 }
 
 export function setAvailability(available: boolean, coords?: { latitude: number; longitude: number }) {
+  // Champs choisis un par un : le serveur rejette tout champ inconnu (400).
+  // Passer la position GPS complète, avec sa précision (`accuracy`),
+  // empêchait toute mise en ligne dès que la localisation était autorisée.
   return api('/couriers/me/availability', {
     method: 'PATCH',
-    body: { available, ...(coords ?? {}) },
+    body: {
+      available,
+      ...(coords ? { latitude: coords.latitude, longitude: coords.longitude } : {}),
+    },
   });
 }
 
@@ -138,12 +158,29 @@ export const ABANDON_REASONS: {
   { value: 'OTHER', label: 'Autre', icon: '💬', blaming: true },
 ];
 
-export function abandonDelivery(
+/**
+ * Courses que le livreur vient de relâcher lui-même. Les écrans de trajet
+ * encore ouverts dessous voient la course disparaître : ils ne doivent pas
+ * l'annoncer comme « retirée », l'écran d'abandon l'a déjà confirmé.
+ */
+const releasedByMe = new Set<string>();
+
+export function wasReleasedByMe(deliveryId: string): boolean {
+  return releasedByMe.has(deliveryId);
+}
+
+export async function abandonDelivery(
   deliveryId: string,
   input: { reason: AbandonReason; details?: string },
 ) {
-  return api(`/deliveries/${encodeURIComponent(deliveryId)}/abandon`, {
-    method: 'POST',
-    body: input,
-  });
+  releasedByMe.add(deliveryId);
+  try {
+    return await api(`/deliveries/${encodeURIComponent(deliveryId)}/abandon`, {
+      method: 'POST',
+      body: input,
+    });
+  } catch (e) {
+    releasedByMe.delete(deliveryId);
+    throw e;
+  }
 }
