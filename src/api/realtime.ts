@@ -1,6 +1,6 @@
 import { io, Socket } from 'socket.io-client';
 
-import { API_URL, getToken } from './client';
+import { API_URL, api, getToken } from './client';
 import { onSessionEnded } from './sessionEvents';
 
 /**
@@ -19,53 +19,96 @@ import { onSessionEnded } from './sessionEvents';
  *
  * Le socket ne remplace pas un rafraîchissement de secours : sur mobile il
  * meurt en arrière-plan et derrière certains réseaux. Les écrans gardent un
- * rechargement périodique et une resynchronisation au retour au premier plan.
+ * rechargement périodique tant que `live` n'est pas confirmé.
+ *
+ * Un seul socket et un seul abonnement serveur par sujet, partagés par tous
+ * les écrans : `unsubscribe_courier` retire le socket ENTIER des rooms côté
+ * serveur. Quand chaque écran s'abonnait et se désabonnait pour son compte,
+ * la fermeture de l'alerte de course coupait le flux du tableau de bord.
  */
 
 /** Origine du serveur : l'adresse de l'API sans son suffixe « /api ». */
 const ORIGIN = API_URL.replace(/\/api\/?$/, '');
 
+/** Délai d'attente de l'accusé d'abonnement avant de réessayer. */
+const ACK_TIMEOUT_MS = 5000;
+const REJOIN_DELAY_MS = 3000;
+
 let socket: Socket | null = null;
-let socketToken: string | null = null;
 
 /**
- * Renvoie le socket courant, en le créant si besoin. Reconnecte avec un
- * nouveau jeton si la session a changé entre-temps (après un renouvellement
- * de jeton, le socket ouvert porte encore l'ancien).
+ * Socket unique, créé à la première demande. Le jeton est relu à chaque
+ * (re)connexion : figé dans le handshake, il expirait au bout de 30 min et
+ * toutes les reconnexions suivantes étaient refusées.
  */
-async function getSocket(): Promise<Socket | null> {
-  const token = await getToken();
-  if (!token) return null;
+function getSocket(): Socket {
+  if (socket) return socket;
 
-  if (socket?.connected && socketToken === token) return socket;
-  if (socket) {
-    socket.disconnect();
-    socket = null;
-  }
-
-  socketToken = token;
-  socket = io(`${ORIGIN}/realtime`, {
+  const s = io(`${ORIGIN}/realtime`, {
     // `polling` en repli : certains réseaux mobiles et proxys bloquent les
     // websockets. Mieux vaut un canal dégradé que pas de canal du tout.
     transports: ['websocket', 'polling'],
-    auth: { token },
+    auth: (cb) => {
+      getToken()
+        .then((token) => cb({ token }))
+        .catch(() => cb({}));
+    },
     reconnection: true,
     reconnectionDelay: 1000,
     reconnectionDelayMax: 10000,
   });
-  return socket;
+
+  s.on('connect', () => {
+    courierFeed.join();
+    for (const orderId of orderListeners.keys()) s.emit('subscribe_order', { orderId });
+  });
+
+  s.on('disconnect', (reason) => {
+    courierFeed.setLive(false);
+    // Le serveur coupe lui-même un socket dont le jeton est refusé (expiré),
+    // et socket.io ne se reconnecte pas seul dans ce cas. Un appel d'API
+    // renouvelle la session si besoin ; on se reconnecte ensuite.
+    if (reason === 'io server disconnect' && socket === s) {
+      api('/auth/me')
+        .catch(() => undefined)
+        .finally(() => {
+          if (socket === s && hasSubscribers()) s.connect();
+        });
+    }
+  });
+
+  s.on('courier:delivery-available', (evt: AvailableDeliveryEvent) =>
+    courierFeed.dispatch((h) => h.onDeliveryAvailable?.(evt)),
+  );
+  s.on('courier:delivery-taken', (evt: { deliveryId: string }) =>
+    courierFeed.dispatch((h) => h.onDeliveryTaken?.(evt)),
+  );
+  s.on('courier:delivery-cancelled', (evt: { deliveryId: string; orderId: string; reason?: string }) =>
+    courierFeed.dispatch((h) => h.onDeliveryCancelled?.(evt)),
+  );
+
+  socket = s;
+  return s;
+}
+
+function hasSubscribers() {
+  return courierFeed.size() > 0 || orderListeners.size > 0;
 }
 
 /** Ferme le canal — sinon il reste ouvert avec le jeton du compte parti. */
 export function closeRealtime() {
+  courierFeed.reset();
+  orderListeners.clear();
   if (socket) {
+    socket.removeAllListeners();
     socket.disconnect();
     socket = null;
-    socketToken = null;
   }
 }
 
 onSessionEnded(closeRealtime);
+
+// ---------- flux de dispatch ----------
 
 export type AvailableDeliveryEvent = {
   deliveryId: string;
@@ -84,60 +127,92 @@ export type CourierFeedHandlers = {
   onDeliveryTaken?: (evt: { deliveryId: string }) => void;
   /** Une course qui m'était attribuée a été annulée. */
   onDeliveryCancelled?: (evt: { deliveryId: string; orderId: string; reason?: string }) => void;
-  /** Passe à vrai quand l'abonnement est confirmé par le serveur. */
+  /** Vrai quand l'abonnement est confirmé par le serveur, faux quand il tombe. */
   onStatusChange?: (live: boolean) => void;
 };
+
+const courierFeed = (() => {
+  const handlers = new Set<CourierFeedHandlers>();
+  let live = false;
+  let rejoinTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const setLive = (next: boolean) => {
+    if (live === next) return;
+    live = next;
+    for (const h of [...handlers]) h.onStatusChange?.(next);
+  };
+
+  /**
+   * Abonnement serveur. L'accusé est la seule preuve que le canal est vivant :
+   * sans lui (serveur pas encore prêt juste après la connexion, message
+   * perdu), on réessaie plutôt que de croire le canal ouvert.
+   */
+  const join = () => {
+    const s = socket;
+    if (!s?.connected || handlers.size === 0) return;
+    s.timeout(ACK_TIMEOUT_MS).emit('subscribe_courier', {}, (err: unknown, ack: unknown) => {
+      if (socket !== s || handlers.size === 0) return;
+      if (!err && ack) {
+        setLive(true);
+        return;
+      }
+      setLive(false);
+      if (rejoinTimer) clearTimeout(rejoinTimer);
+      rejoinTimer = setTimeout(() => { rejoinTimer = null; join(); }, REJOIN_DELAY_MS);
+    });
+  };
+
+  const reset = () => {
+    if (rejoinTimer) clearTimeout(rejoinTimer);
+    rejoinTimer = null;
+    setLive(false);
+    handlers.clear();
+  };
+
+  return {
+    size: () => handlers.size,
+    setLive,
+    join,
+    reset,
+    dispatch: (fn: (h: CourierFeedHandlers) => void) => {
+      for (const h of [...handlers]) fn(h);
+    },
+    add(h: CourierFeedHandlers) {
+      handlers.add(h);
+      // Un écran qui arrive après l'ouverture du canal doit connaître son état.
+      if (live) h.onStatusChange?.(true);
+      if (handlers.size === 1) {
+        const s = getSocket();
+        if (s.connected) join();
+        else if (!s.active) s.connect();
+      }
+    },
+    remove(h: CourierFeedHandlers) {
+      if (!handlers.delete(h)) return;
+      if (handlers.size > 0) return;
+      // Dernier écran parti : alors seulement on quitte les rooms.
+      if (rejoinTimer) clearTimeout(rejoinTimer);
+      rejoinTimer = null;
+      live = false;
+      socket?.emit('unsubscribe_courier', {});
+    },
+  };
+})();
 
 /**
  * S'abonne au flux de dispatch. Renvoie une fonction de désabonnement.
  *
- * L'accusé de réception du serveur est la seule preuve que le canal est
- * réellement vivant : tant qu'il n'est pas arrivé, l'écran doit continuer
- * de se fier à son rafraîchissement périodique.
+ * Tant que `onStatusChange(true)` n'est pas arrivé, l'écran doit continuer de
+ * se fier à son rafraîchissement périodique.
  */
 export function subscribeCourierFeed(handlers: CourierFeedHandlers): () => void {
-  let cancelled = false;
-  let cleanup: (() => void) | null = null;
-
-  (async () => {
-    const s = await getSocket();
-    if (!s || cancelled) return;
-
-    const join = () => {
-      s.emit('subscribe_courier', {}, (ack: unknown) => {
-        if (!cancelled) handlers.onStatusChange?.(Boolean(ack));
-      });
-    };
-
-    const onAvailable = (evt: AvailableDeliveryEvent) => handlers.onDeliveryAvailable?.(evt);
-    const onTaken = (evt: { deliveryId: string }) => handlers.onDeliveryTaken?.(evt);
-    const onCancelled = (evt: { deliveryId: string; orderId: string; reason?: string }) =>
-      handlers.onDeliveryCancelled?.(evt);
-    const onDisconnect = () => handlers.onStatusChange?.(false);
-
-    if (s.connected) join();
-    s.on('connect', join);
-    s.on('disconnect', onDisconnect);
-    s.on('courier:delivery-available', onAvailable);
-    s.on('courier:delivery-taken', onTaken);
-    s.on('courier:delivery-cancelled', onCancelled);
-
-    cleanup = () => {
-      s.off('connect', join);
-      s.off('disconnect', onDisconnect);
-      s.off('courier:delivery-available', onAvailable);
-      s.off('courier:delivery-taken', onTaken);
-      s.off('courier:delivery-cancelled', onCancelled);
-      s.emit('unsubscribe_courier', {});
-      handlers.onStatusChange?.(false);
-    };
-  })();
-
-  return () => {
-    cancelled = true;
-    cleanup?.();
-  };
+  // Copie : le même objet passé deux fois compte pour deux abonnés.
+  const entry = { ...handlers };
+  courierFeed.add(entry);
+  return () => courierFeed.remove(entry);
 }
+
+// ---------- suivi d'une commande ----------
 
 export type OrderStatusEvent = {
   orderId: string;
@@ -146,39 +221,36 @@ export type OrderStatusEvent = {
   at?: string;
 };
 
+const orderListeners = new Map<string, Set<() => void>>();
+
 /**
  * S'abonne aux changements de statut d'une commande que le livreur a
- * acceptée. Le serveur autorise déjà le livreur assigné sur cette room :
- * aucun changement côté backend n'est nécessaire.
+ * acceptée. Le serveur autorise déjà le livreur assigné sur cette room.
  *
  * `onChange` est volontairement appelé sans la charge utile : l'appelant
  * doit recharger la commande depuis l'API.
  */
 export function subscribeToOrder(orderId: string, onChange: () => void): () => void {
-  let cancelled = false;
-  let cleanup: (() => void) | null = null;
-
-  (async () => {
-    const s = await getSocket();
-    if (!s || cancelled) return;
-
+  const s = getSocket();
+  let set = orderListeners.get(orderId);
+  if (!set) {
+    set = new Set();
+    orderListeners.set(orderId, set);
     const event = `order:${orderId}:status`;
-    const join = () => s.emit('subscribe_order', { orderId });
-    const handler = () => onChange();
-
-    if (s.connected) join();
-    s.on('connect', join);
-    s.on(event, handler);
-
-    cleanup = () => {
-      s.off('connect', join);
-      s.off(event, handler);
-      s.emit('unsubscribe_order', { orderId });
-    };
-  })();
+    s.on(event, () => {
+      for (const l of [...(orderListeners.get(orderId) ?? [])]) l();
+    });
+    if (s.connected) s.emit('subscribe_order', { orderId });
+    else if (!s.active) s.connect();
+  }
+  const listener = () => onChange();
+  set.add(listener);
 
   return () => {
-    cancelled = true;
-    cleanup?.();
+    const current = orderListeners.get(orderId);
+    if (!current?.delete(listener) || current.size > 0) return;
+    orderListeners.delete(orderId);
+    socket?.off(`order:${orderId}:status`);
+    socket?.emit('unsubscribe_order', { orderId });
   };
 }
