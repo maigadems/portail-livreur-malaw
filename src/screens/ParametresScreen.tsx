@@ -12,7 +12,7 @@ import { Alert } from '../components/AppAlert';
 import {
   getSettings, updateSettings, changePin, deleteAccount, UserSettings,
 } from '../api/settings';
-import { clearSession } from '../api/client';
+import { endLocalSession } from '../api/auth';
 import { hasLocationPermission } from '../services/locationTracking';
 
 /**
@@ -180,7 +180,7 @@ function DeleteAccountModal({ onClose, onDeleted }: { onClose: () => void; onDel
     setBusy(true);
     try {
       await deleteAccount({ pin, reason: reason.trim() || undefined });
-      await clearSession();
+      await endLocalSession();
       onClose();
       onDeleted();
     } catch (e: any) {

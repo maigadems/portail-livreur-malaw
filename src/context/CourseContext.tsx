@@ -18,6 +18,8 @@ import {
 } from '../api/deliveries';
 import { getProfile } from '../api/couriers';
 import { subscribeCourierFeed } from '../api/realtime';
+import { getToken } from '../api/client';
+import { onSessionEnded, onSessionStarted } from '../api/sessionEvents';
 import {
   getCurrentPosition,
   startTracking,
@@ -97,16 +99,50 @@ export function CourseProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  // Vrai tant qu'un compte est connecté. Sans session, le contexte n'a rien
+  // à charger ni à écouter (au premier lancement, sur l'écran de connexion).
+  const [signedIn, setSignedIn] = useState(false);
+
   // Chargement initial, en réutilisant la course laissée en cours.
   useEffect(() => {
     let alive = true;
     (async () => {
+      const token = await getToken().catch(() => null);
+      if (!alive) return;
+      if (!token) {
+        setLoading(false);
+        return;
+      }
       const stored = await AsyncStorage.getItem(CURRENT_KEY).catch(() => null);
       if (alive && stored) setCurrentId(stored);
+      setSignedIn(true);
       await refresh();
     })();
     return () => {
       alive = false;
+    };
+  }, [refresh]);
+
+  // Connexion : on repart de zéro avec le nouveau compte. Déconnexion ou
+  // session expirée : plus rien ne doit tourner (GPS, état « en ligne »
+  // affiché) ni rester visible pour le compte suivant.
+  useEffect(() => {
+    const offStarted = onSessionStarted(() => {
+      setSignedIn(true);
+      setLoading(true);
+      void refresh();
+    });
+    const offEnded = onSessionEnded(() => {
+      setSignedIn(false);
+      setActiveDeliveries([]);
+      setCurrentId(null);
+      setOnline(false);
+      setLive(false);
+      stopTracking();
+    });
+    return () => {
+      offStarted();
+      offEnded();
     };
   }, [refresh]);
 
@@ -119,16 +155,19 @@ export function CourseProvider({ children }: { children: React.ReactNode }) {
   // Resynchronisation au retour au premier plan : le canal temps réel meurt
   // en arrière-plan, l'état a pu changer entre-temps.
   useEffect(() => {
+    if (!signedIn) return;
     const onChange = (state: AppStateStatus) => {
       if (state === 'active') void refresh();
     };
     const sub = AppState.addEventListener('change', onChange);
     return () => sub.remove();
-  }, [refresh]);
+  }, [refresh, signedIn]);
 
   // Canal temps réel : une course annulée doit interrompre le livreur tout
-  // de suite, pas au prochain rafraîchissement.
+  // de suite, pas au prochain rafraîchissement. Réabonné à chaque connexion,
+  // pour porter le jeton du bon compte.
   useEffect(() => {
+    if (!signedIn) return;
     const unsubscribe = subscribeCourierFeed({
       onStatusChange: setLive,
       onDeliveryCancelled: () => {
@@ -136,7 +175,7 @@ export function CourseProvider({ children }: { children: React.ReactNode }) {
       },
     });
     return unsubscribe;
-  }, [refresh]);
+  }, [refresh, signedIn]);
 
   // Suivi de position, piloté par le seul état de service.
   useEffect(() => {

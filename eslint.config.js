@@ -20,7 +20,7 @@ module.exports = defineConfig([
     },
   },
   {
-    files: ['**/__tests__/**', '**/*.test.ts', '**/*.test.tsx', 'jest.setup.js'],
+    files: ['**/__tests__/**', '**/*.test.ts', '**/*.test.tsx', 'src/testing/**', 'jest.setup.js'],
     languageOptions: {
       globals: { jest: 'readonly', describe: 'readonly', it: 'readonly', expect: 'readonly', beforeEach: 'readonly', afterEach: 'readonly' },
     },

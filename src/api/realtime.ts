@@ -1,6 +1,7 @@
 import { io, Socket } from 'socket.io-client';
 
 import { API_URL, getToken } from './client';
+import { onSessionEnded } from './sessionEvents';
 
 /**
  * Canal temps réel du livreur.
@@ -55,7 +56,7 @@ async function getSocket(): Promise<Socket | null> {
   return socket;
 }
 
-/** Ferme le canal — à appeler à la déconnexion, sinon le jeton reste ouvert. */
+/** Ferme le canal — sinon il reste ouvert avec le jeton du compte parti. */
 export function closeRealtime() {
   if (socket) {
     socket.disconnect();
@@ -63,6 +64,8 @@ export function closeRealtime() {
     socketToken = null;
   }
 }
+
+onSessionEnded(closeRealtime);
 
 export type AvailableDeliveryEvent = {
   deliveryId: string;

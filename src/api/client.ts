@@ -1,4 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
 import { emitSessionExpired } from './sessionEvents';
 import { NETWORK_ERROR_MESSAGE, TIMEOUT_ERROR_MESSAGE, messageFor } from './errors';
 
@@ -23,11 +25,54 @@ function readApiUrl(): string {
 
 export const API_URL = readApiUrl();
 
-const TOKEN_KEY = '@malaw-livreur/token';
-const REFRESH_KEY = '@malaw-livreur/refreshToken';
-const USER_KEY = '@malaw-livreur/user';
-
 // ---------- token & session storage ----------
+
+/**
+ * Les jetons vont dans le trousseau chiffré du système (Keychain / Keystore) :
+ * en AsyncStorage, le jeton de rafraîchissement — valable 30 jours — était
+ * lisible dans une sauvegarde ou sur un téléphone rooté. Le profil affiché
+ * (nom, téléphone) n'est pas un secret et reste en AsyncStorage.
+ *
+ * SecureStore n'existe pas sur le web (aperçu `expo start --web`) : on s'y
+ * replie sur AsyncStorage.
+ */
+const TOKEN_KEY = 'malaw-livreur.token';
+const REFRESH_KEY = 'malaw-livreur.refreshToken';
+const USER_KEY = '@malaw-livreur/user';
+/** Emplacements d'avant le passage au trousseau, repris une seule fois. */
+const LEGACY_TOKEN_KEY = '@malaw-livreur/token';
+const LEGACY_REFRESH_KEY = '@malaw-livreur/refreshToken';
+
+const secure = {
+  get: (key: string) =>
+    Platform.OS === 'web' ? AsyncStorage.getItem(key) : SecureStore.getItemAsync(key),
+  set: (key: string, value: string) =>
+    Platform.OS === 'web' ? AsyncStorage.setItem(key, value) : SecureStore.setItemAsync(key, value),
+  remove: (key: string) =>
+    Platform.OS === 'web' ? AsyncStorage.removeItem(key) : SecureStore.deleteItemAsync(key),
+};
+
+let migration: Promise<void> | null = null;
+
+/**
+ * Déplace dans le trousseau les jetons d'une version précédente de l'app,
+ * pour que la mise à jour ne déconnecte personne.
+ */
+function migrateLegacyTokens(): Promise<void> {
+  if (!migration) {
+    migration = (async () => {
+      const [[, token], [, refresh]] = await AsyncStorage.multiGet([LEGACY_TOKEN_KEY, LEGACY_REFRESH_KEY]);
+      if (!token && !refresh) return;
+      if (token && !(await secure.get(TOKEN_KEY))) await secure.set(TOKEN_KEY, token);
+      if (refresh && !(await secure.get(REFRESH_KEY))) await secure.set(REFRESH_KEY, refresh);
+      await AsyncStorage.multiRemove([LEGACY_TOKEN_KEY, LEGACY_REFRESH_KEY]);
+    })().catch(() => {
+      // Échec de lecture : on retentera au prochain accès.
+      migration = null;
+    });
+  }
+  return migration;
+}
 
 export type Session = {
   token?: string;
@@ -36,19 +81,19 @@ export type Session = {
 };
 
 export async function saveSession({ token, refreshToken, user }: Session) {
-  const pairs: [string, string][] = [];
-  if (token) pairs.push([TOKEN_KEY, token]);
-  if (refreshToken) pairs.push([REFRESH_KEY, refreshToken]);
-  if (user) pairs.push([USER_KEY, JSON.stringify(user)]);
-  if (pairs.length) await AsyncStorage.multiSet(pairs);
+  if (token) await secure.set(TOKEN_KEY, token);
+  if (refreshToken) await secure.set(REFRESH_KEY, refreshToken);
+  if (user) await AsyncStorage.setItem(USER_KEY, JSON.stringify(user));
 }
 
 export async function getToken() {
-  return AsyncStorage.getItem(TOKEN_KEY);
+  await migrateLegacyTokens();
+  return secure.get(TOKEN_KEY);
 }
 
 async function getRefreshToken() {
-  return AsyncStorage.getItem(REFRESH_KEY);
+  await migrateLegacyTokens();
+  return secure.get(REFRESH_KEY);
 }
 
 export async function getStoredUser<T = Record<string, unknown>>(): Promise<T | null> {
@@ -56,8 +101,24 @@ export async function getStoredUser<T = Record<string, unknown>>(): Promise<T | 
   return raw ? (JSON.parse(raw) as T) : null;
 }
 
+/**
+ * Données locales propres au compte connecté. Un autre livreur qui se
+ * connecte sur le même téléphone ne doit hériter ni de la course en cours,
+ * ni des courses masquées, ni de la pause de son prédécesseur.
+ * (`onboardingSeen` reste : il concerne l'appareil, pas le compte.)
+ */
+const ACCOUNT_KEYS = [
+  '@malaw-livreur/currentDeliveryId',
+  '@malaw-livreur/ignoredDeliveries',
+  '@malaw-livreur/pauseUntil',
+];
+
 export async function clearSession() {
-  await AsyncStorage.multiRemove([TOKEN_KEY, REFRESH_KEY, USER_KEY]);
+  await Promise.all([
+    secure.remove(TOKEN_KEY),
+    secure.remove(REFRESH_KEY),
+    AsyncStorage.multiRemove([USER_KEY, LEGACY_TOKEN_KEY, LEGACY_REFRESH_KEY, ...ACCOUNT_KEYS]),
+  ]);
 }
 
 // ---------- error type ----------

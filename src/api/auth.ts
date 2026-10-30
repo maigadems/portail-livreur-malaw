@@ -1,4 +1,5 @@
 import { api, apiPublic, saveSession, clearSession, getStoredUser } from './client';
+import { emitSessionEnded, emitSessionStarted } from './sessionEvents';
 
 /**
  * Auth livreur :
@@ -32,8 +33,19 @@ export async function login(phone: string, pin: string) {
   // role=COURIER : on authentifie le compte LIVREUR de ce numéro (distinct
   // d'un éventuel compte client avec le même téléphone).
   const data = await apiPublic('/auth/login', { method: 'POST', body: { phone, pin, role: 'COURIER' } });
-  await saveSession(data);
+  await startSession(data);
   return data as AuthResponse;
+}
+
+/**
+ * Repart d'un état propre : une session précédente a pu laisser des données
+ * locales (course courante, courses masquées) si l'app a été fermée sans
+ * déconnexion.
+ */
+async function startSession(data: AuthResponse) {
+  await clearSession();
+  await saveSession(data);
+  emitSessionStarted();
 }
 
 /** Envoie un OTP au numéro. En mode stub, devOtp est renvoyé pour affichage. */
@@ -61,7 +73,7 @@ export type CourierSignup = {
 /** Inscription livreur (après OTP vérifié) : crée le compte COURIER + véhicule. */
 export async function registerCourier(input: CourierSignup) {
   const data = await apiPublic('/auth/register-courier', { method: 'POST', body: input });
-  await saveSession(data);
+  await startSession(data);
   return data as AuthResponse;
 }
 
@@ -84,13 +96,32 @@ export async function updateProfile(fields: { name?: string; avatarUrl?: string 
  * Déconnexion : la session locale doit être effacée même si l'appel serveur
  * échoue (token expiré/absent, hors-ligne...) — jamais bloquer un logout sur
  * un problème réseau ou d'auth. Même correctif que portail-client.
+ *
+ * Le passage hors ligne vient d'abord, tant que le jeton est valide : sans
+ * lui, le serveur continuait de considérer le livreur comme disponible et de
+ * lui proposer des courses après son départ.
  */
 export async function logout() {
+  try {
+    await api('/couriers/me/availability', { method: 'PATCH', body: { available: false } });
+  } catch {
+    // Ignoré : au pire le serveur garde un statut périmé, jamais un blocage.
+  }
   try {
     await api('/auth/logout', { method: 'POST' });
   } catch {
     // Ignoré : le logout local doit réussir quoi qu'il arrive.
   } finally {
-    await clearSession();
+    await endLocalSession();
   }
+}
+
+/**
+ * Fin de session côté appareil, sans appel serveur (après suppression du
+ * compte, par exemple) : efface la session et prévient l'état de service,
+ * le canal temps réel et le suivi GPS.
+ */
+export async function endLocalSession() {
+  await clearSession();
+  emitSessionEnded();
 }

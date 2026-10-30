@@ -7,6 +7,7 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { Colors, Fonts } from '../constants/theme';
 import LivreurAvatar from '../components/LivreurAvatar';
 import { login } from '../api/auth';
+import { resolveCourierHome } from '../navigation/entry';
 
 const PIN_LENGTH = 4;
 
@@ -40,10 +41,12 @@ export default function SaisirPinScreen() {
     setLoading(true);
     try {
       await login(phone, fullPin);
-      // reset (pas replace) : le Dashboard devient la RACINE de la pile
-      // authentifiée. Ainsi aucun "retour" depuis le dashboard ou le flux
-      // de course ne peut revenir sur Connexion/SaisirPin.
-      navigation.reset({ index: 0, routes: [{ name: 'DashboardEnLigne' }] });
+      // Même aiguillage qu'au démarrage : un dossier incomplet, en examen ou
+      // refusé mène à son écran, pas à un tableau de bord qui refuse tout.
+      const home = (await resolveCourierHome()) ?? 'DashboardEnLigne';
+      // reset (pas replace) : l'écran d'accueil devient la RACINE de la pile
+      // authentifiée. Ainsi aucun "retour" ne peut revenir sur Connexion/SaisirPin.
+      navigation.reset({ index: 0, routes: [{ name: home }] });
     } catch (e: any) {
       setError(e?.message ?? 'Numéro ou code PIN incorrect');
       setPin('');
