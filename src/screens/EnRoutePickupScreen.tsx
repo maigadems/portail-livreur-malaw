@@ -9,7 +9,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Colors, Radii } from '../constants/theme';
 import LivreurAvatar from '../components/LivreurAvatar';
 import StaticMap from '../components/StaticMap';
-import { getOrder } from '../api/orders';
+import { useOrder } from '../hooks/useOrder';
+import LoadError from '../components/ui/LoadError';
 import { getRoute, GeoRoute } from '../api/location';
 import { getCurrentPosition } from '../services/locationTracking';
 import { useCourseGuard } from '../hooks/useCourseGuard';
@@ -26,20 +27,10 @@ export default function EnRoutePickupScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const { deliveryId, orderId } = route.params ?? {};
-  const [order, setOrder] = useState<OrderDetail | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { order, loading, error, reload } = useOrder<OrderDetail>(orderId);
   const [myPos, setMyPos] = useState<{ latitude: number; longitude: number } | null>(null);
   const [trip, setTrip] = useState<GeoRoute | null>(null);
   useCourseGuard(deliveryId, orderId);
-
-  useFocusEffect(useCallback(() => {
-    let active = true;
-    if (!orderId) { setLoading(false); return; }
-    getOrder(orderId)
-      .then((o: any) => { if (active) setOrder(o); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [orderId]));
 
   // Position du livreur, pour cadrer la carte et estimer le trajet.
   useFocusEffect(useCallback(() => {
@@ -108,8 +99,10 @@ export default function EnRoutePickupScreen() {
         )}
       </View>
 
-      {loading ? (
+      {loading && !order ? (
         <ActivityIndicator color={Colors.greenLight} style={{ marginVertical: 24 }} />
+      ) : error && !order ? (
+        <LoadError message={error} onRetry={reload} style={{ margin: 16 }} />
       ) : (
       <>
       {/* Info card */}

@@ -310,6 +310,11 @@ export default function AlerteCourseScreen() {
                 onPress={handleAccept}
                 disabled={busy != null || loading}
                 activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  fee != null ? `Accepter la course, gain ${fmt(fee)} francs CFA` : 'Accepter la course'
+                }
+                accessibilityState={{ disabled: busy != null || loading, busy: busy === 'accept' }}
               >
                 {busy === 'accept' ? (
                   <ActivityIndicator color={Colors.white} />
@@ -323,6 +328,9 @@ export default function AlerteCourseScreen() {
               onPress={atCapacity ? leave : handleRefuse}
               disabled={busy != null}
               activeOpacity={0.85}
+              accessibilityRole="button"
+              accessibilityLabel={atCapacity ? "Fermer l'alerte" : 'Refuser la course'}
+              accessibilityState={{ disabled: busy != null, busy: busy === 'refuse' }}
             >
               {busy === 'refuse' ? (
                 <ActivityIndicator color={Colors.error} />

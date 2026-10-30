@@ -1,11 +1,13 @@
-import React, { useCallback, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView, Dimensions, ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { Colors, Radii } from '../constants/theme';
 import { getOrder, startDelivery } from '../api/orders';
+import { useOrder } from '../hooks/useOrder';
+import LoadError from '../components/ui/LoadError';
 import { Alert } from '../components/AppAlert';
 import { isNetworkError } from '../api/client';
 import { useCourse } from '../context/CourseContext';
@@ -19,31 +21,28 @@ export default function PickupConfirmeScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const { deliveryId, orderId } = route.params ?? {};
-  const [restaurant, setRestaurant] = useState<{ name: string; address: string } | null>(null);
-  const [notes, setNotes] = useState<string | null>(null);
-  const [items, setItems] = useState<ChecklistItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { order, loading, error, reload } = useOrder(orderId);
+  const restaurant: { name: string; address: string } | null = order?.restaurant ?? null;
+  const notes: string | null = order?.notes ?? null;
+  // Seules les cases cochées sont un état : la commande est rechargée à
+  // chaque retour sur l'écran (après « Problème au restaurant », par
+  // exemple), et reconstruire la liste décochait tout ce qui était vérifié.
+  const [checked, setChecked] = useState<Record<number, boolean>>({});
+  const items: ChecklistItem[] = useMemo(
+    () =>
+      (order?.items ?? []).map((i: any, idx: number) => ({
+        label: `${i.name} x${i.quantity}`,
+        verified: Boolean(checked[idx]),
+      })),
+    [order, checked],
+  );
   const [confirming, setConfirming] = useState(false);
   const [bagSealed, setBagSealed] = useState(false);
   const { refresh } = useCourse();
   useCourseGuard(deliveryId, orderId);
 
-  useFocusEffect(useCallback(() => {
-    let active = true;
-    if (!orderId) { setLoading(false); return; }
-    getOrder(orderId)
-      .then((o: any) => {
-        if (!active) return;
-        setRestaurant(o.restaurant ?? null);
-        setNotes(o.notes ?? null);
-        setItems((o.items ?? []).map((i: any) => ({ label: `${i.name} x${i.quantity}`, verified: false })));
-      })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [orderId]));
-
   const toggle = (i: number) => {
-    setItems(prev => prev.map((item, idx) => idx === i ? { ...item, verified: !item.verified } : item));
+    setChecked((prev) => ({ ...prev, [i]: !prev[i] }));
   };
 
   const allChecked = items.length > 0 && items.every(i => i.verified) && bagSealed;
@@ -96,6 +95,12 @@ export default function PickupConfirmeScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
+        {loading && !order ? (
+          <ActivityIndicator color={Colors.greenLight} style={{ marginVertical: 16 }} />
+        ) : error && !order ? (
+          <LoadError message={error} onRetry={reload} />
+        ) : null}
+
         {/* Restaurant header */}
         <View style={styles.restaurantCard}>
           <View style={styles.restaurantIcon}>

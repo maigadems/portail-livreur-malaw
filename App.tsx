@@ -21,6 +21,7 @@ import {
 } from '@expo-google-fonts/manrope';
 import Navigation from './src/navigation';
 import SessionExpiredModal from './src/components/SessionExpiredModal';
+import NetworkBanner from './src/components/NetworkBanner';
 import AppAlertHost from './src/components/AppAlert';
 import { CourseProvider } from './src/context/CourseContext';
 
@@ -56,6 +57,7 @@ export default function App() {
         <View style={{ flex: 1 }} onLayout={onLayout}>
           <StatusBar style="light" />
           <Navigation />
+          <NetworkBanner />
           <SessionExpiredModal />
           {/* Hôte des boîtes de dialogue : monté après le navigateur pour
               s'afficher au-dessus de n'importe quel écran. */}

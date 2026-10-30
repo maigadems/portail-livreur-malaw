@@ -9,6 +9,7 @@ import React, {
 } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import NetInfo from '@react-native-community/netinfo';
 
 import {
   ActiveDelivery,
@@ -161,6 +162,18 @@ export function CourseProvider({ children }: { children: React.ReactNode }) {
     };
     const sub = AppState.addEventListener('change', onChange);
     return () => sub.remove();
+  }, [refresh, signedIn]);
+
+  // Retour du réseau : ce qui a changé pendant la coupure (course annulée,
+  // réattribuée) doit apparaître sans attendre le prochain rafraîchissement.
+  useEffect(() => {
+    if (!signedIn) return;
+    let wasOffline = false;
+    return NetInfo.addEventListener((state) => {
+      const offline = state.isConnected === false || state.isInternetReachable === false;
+      if (wasOffline && !offline) void refresh();
+      wasOffline = offline;
+    });
   }, [refresh, signedIn]);
 
   // Canal temps réel : une course annulée doit interrompre le livreur tout

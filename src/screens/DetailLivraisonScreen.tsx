@@ -7,6 +7,7 @@ import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/nativ
 import { Colors, Fonts, Radii } from '../constants/theme';
 import { getDelivery, DeliveryDetail } from '../api/deliveries';
 import { Alert } from '../components/AppAlert';
+import LoadError from '../components/ui/LoadError';
 
 const fmt = (n: number) => n.toLocaleString('fr-FR');
 const STATUS = {
@@ -23,17 +24,34 @@ export default function DetailLivraisonScreen() {
   const route = useRoute<any>();
   const { deliveryId } = route.params ?? {};
   const [delivery, setDelivery] = useState<DeliveryDetail | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(deliveryId));
+  // Une coupure s'affichait comme « Livraison introuvable » : le livreur
+  // croyait la course effacée.
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback((isActive: () => boolean) => {
+    if (!deliveryId) return;
+    getDelivery(deliveryId)
+      .then((d) => {
+        if (!isActive()) return;
+        setDelivery(d);
+        setError(null);
+      })
+      .catch((e: any) => { if (isActive()) setError(e?.message ?? 'Impossible de charger la livraison.'); })
+      .finally(() => { if (isActive()) setLoading(false); });
+  }, [deliveryId]);
 
   useFocusEffect(useCallback(() => {
     let active = true;
-    if (!deliveryId) { setLoading(false); return; }
-    getDelivery(deliveryId)
-      .then((d) => { if (active) setDelivery(d); })
-      .catch(() => {})
-      .finally(() => { if (active) setLoading(false); });
+    load(() => active);
     return () => { active = false; };
-  }, [deliveryId]));
+  }, [load]));
+
+  const retry = () => {
+    setLoading(true);
+    setError(null);
+    load(() => true);
+  };
 
   const callClient = () => {
     const phone = delivery?.order.customer?.phone;
@@ -61,6 +79,8 @@ export default function DetailLivraisonScreen() {
 
       {loading ? (
         <ActivityIndicator color={Colors.goldLight} style={{ marginTop: 40 }} />
+      ) : !delivery && error ? (
+        <LoadError message={error} onRetry={retry} style={{ margin: 16 }} />
       ) : !delivery ? (
         <View style={styles.empty}>
           <Text style={styles.emptyText}>Livraison introuvable.</Text>
