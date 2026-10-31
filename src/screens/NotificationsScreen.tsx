@@ -38,7 +38,6 @@ function canonicalType(type: string): string {
   if (t.startsWith('payout')) return 'payout_processed';
   if (t.includes('dispute')) return 'dispute_resolved';
   if (t.includes('review')) return 'review_received';
-  if (t.includes('promo')) return 'promo';
   return 'system';
 }
 
@@ -50,7 +49,6 @@ const ICONS: Record<string, { icon: string; bg: string }> = {
   dispute_resolved: { icon: '🛠️', bg: 'rgb(57,55,45)' },
   payout_processed: { icon: '💰', bg: Colors.darkGreen },
   review_received: { icon: '⭐', bg: Colors.goldLight },
-  promo: { icon: '🎁', bg: Colors.goldLight },
   system: { icon: 'ℹ️', bg: 'rgb(57,55,45)' },
 };
 

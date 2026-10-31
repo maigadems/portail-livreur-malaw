@@ -329,7 +329,7 @@ export default function ParametresScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn} hitSlop={8} accessibilityRole="button" accessibilityLabel="Retour">
           <Text style={styles.backArrow}>←</Text>
         </TouchableOpacity>
         <Text style={styles.topBarTitle}>Paramètres</Text>
@@ -366,14 +366,8 @@ export default function ParametresScreen() {
                   disabled={saving}
                   onValueChange={(v) => toggle('emailEnabled', v)}
                 />
-                <View style={styles.divider} />
-                <SettingSwitch
-                  label="Offres & promotions"
-                  sub="Primes spéciales, événements"
-                  value={settings.promoOptIn}
-                  disabled={saving}
-                  onValueChange={(v) => toggle('promoOptIn', v)}
-                />
+                {/* « Offres & promotions » retiré : aucune promotion n'est
+                    proposée pour l'instant. */}
               </View>
             </View>
 

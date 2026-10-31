@@ -23,7 +23,6 @@ export type NotificationType =
   | 'payout_paid'
   | 'payout_rejected'
   | 'review_received'
-  | 'promo'
   | 'system';
 
 export type AppNotification = {
@@ -48,7 +47,6 @@ const FILTER_TYPES: Record<Exclude<NotificationFilter, 'all'>, string[]> = {
     'courier_kyc_rejected',
     'dispute_resolved',
     'review_received',
-    'promo',
     'system',
   ],
 };
