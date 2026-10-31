@@ -275,8 +275,11 @@ export async function api(path: string, options: RequestOptions = {}) {
       newToken = await refreshSession();
     } catch (refreshError) {
       if (isSessionRejected(refreshError)) {
+        // Lu avant l'effacement : à la reconnexion du même livreur, l'app le
+        // ramène sur l'écran qu'il quittait (sa course, souvent).
+        const expired = await getStoredUser<{ id?: string }>().catch(() => null);
         await clearSession();
-        emitSessionExpired();
+        emitSessionExpired(expired?.id ?? null);
         throw e;
       }
       throw refreshError;

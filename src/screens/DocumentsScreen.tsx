@@ -452,6 +452,9 @@ export default function DocumentsScreen() {
             onPress={() => navigation.goBack()}
             style={[styles.backBtn, uploading && styles.disabled]}
             disabled={uploading}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Retour"
           >
             <Text style={{ fontSize: 18, color: Colors.darkGreen }}>←</Text>
           </TouchableOpacity>

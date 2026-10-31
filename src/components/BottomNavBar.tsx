@@ -92,7 +92,7 @@ export default function BottomNavBar({ active, homeScreen = 'DashboardEnLigne' }
   };
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} accessibilityRole="tablist">
       {tabs.map((tab) => {
         const isActive = active === tab.key;
         const color = isActive ? Colors.gold : 'rgba(245,240,226,0.35)';
@@ -102,6 +102,10 @@ export default function BottomNavBar({ active, homeScreen = 'DashboardEnLigne' }
             style={styles.tab}
             onPress={() => navigation.navigate(tab.screen)}
             activeOpacity={0.7}
+            hitSlop={{ top: 10, bottom: 10 }}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: isActive }}
+            accessibilityLabel={tab.label}
           >
             {renderIcon(tab.key, color, isActive)}
             <Text style={[styles.label, { color, fontWeight: isActive ? '700' : '400' }]}>

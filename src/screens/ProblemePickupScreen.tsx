@@ -12,6 +12,7 @@ import {
 } from '../api/deliveries';
 import { DisputeCategory, createDispute } from '../api/disputes';
 import { useCourse } from '../context/CourseContext';
+import { goHome } from '../navigation/goHome';
 
 const DETAILS_MAX = 500;
 
@@ -141,7 +142,7 @@ export default function ProblemePickupScreen() {
         disputeError
           ? `La course a été rendue au dispatch. En revanche, le signalement au support n'a pas pu être ouvert : ${disputeError}`
           : 'La course a été rendue au dispatch et le support a reçu votre signalement.',
-        [{ text: 'OK', onPress: () => navigation.replace('DashboardEnLigne') }],
+        [{ text: 'OK', onPress: () => goHome(navigation) }],
       );
     } catch (e: any) {
       Alert.alert(
@@ -156,7 +157,7 @@ export default function ProblemePickupScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn} hitSlop={8} accessibilityRole="button" accessibilityLabel="Retour">
           <Text style={styles.backArrow}>←</Text>
         </TouchableOpacity>
         <Text style={styles.topBarTitle}>Problème au restaurant</Text>

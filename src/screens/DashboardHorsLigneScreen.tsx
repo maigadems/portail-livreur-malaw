@@ -12,6 +12,7 @@ import { getEarnings, Earnings } from '../api/couriers';
 import { ApiError } from '../api/client';
 import { useCourse } from '../context/CourseContext';
 import { Alert } from '../components/AppAlert';
+import { goHome } from '../navigation/goHome';
 
 const { width } = Dimensions.get('window');
 const fmt = (n: number) => n.toLocaleString('fr-FR');
@@ -48,7 +49,7 @@ export default function DashboardHorsLigneScreen() {
     setGoing(true);
     try {
       await goOnline();
-      navigation.replace('DashboardEnLigne');
+      goHome(navigation);
     } catch (e: any) {
       // Le serveur refuse la mise en ligne tant que le dossier de validation
       // n'est pas approuvé ; son message précise où en est le dossier.
@@ -73,14 +74,10 @@ export default function DashboardHorsLigneScreen() {
       {/* TopAppBar - green */}
       <View style={styles.topBar}>
         <View style={styles.topBarLeft}>
-          <View style={styles.menuLines}>
-            <View style={styles.menuLine} />
-            <View style={styles.menuLine} />
-            <View style={[styles.menuLine, { width: 12 }]} />
-          </View>
+          {/* L'icône de menu affichée ici ne menait nulle part : retirée. */}
           <MalawLogo size={40} />
         </View>
-        <TouchableOpacity style={styles.avatarArea} onPress={() => navigation.navigate('Profil')} activeOpacity={0.8}>
+        <TouchableOpacity style={styles.avatarArea} onPress={() => navigation.navigate('Profil')} activeOpacity={0.8} accessibilityRole="button" accessibilityLabel="Mon profil">
           <View style={styles.avatarCircle}>
             <Text style={{ fontSize: 16 }}>👤</Text>
           </View>
@@ -176,15 +173,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 16,
-  },
-  menuLines: {
-    gap: 3,
-  },
-  menuLine: {
-    width: 18,
-    height: 2,
-    backgroundColor: Colors.gold,
-    borderRadius: 1,
   },
   logoText: {
     fontSize: 24,

@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Modal, TouchableOpacity } from 'react-native';
 import { Colors, Radii } from '../constants/theme';
 import { onSessionExpired } from '../api/sessionEvents';
 import { navigationRef } from '../navigation';
+import { rememberRoutesBeforeExpiry } from '../navigation/goHome';
 
 /**
  * Montée une seule fois à la racine (App.tsx). Affiche une invite de
@@ -11,12 +12,18 @@ import { navigationRef } from '../navigation';
  */
 export default function SessionExpiredModal() {
   const [visible, setVisible] = useState(false);
+  const expiredUserId = useRef<string | null>(null);
 
-  useEffect(() => onSessionExpired(() => setVisible(true)), []);
+  useEffect(() => onSessionExpired((userId) => {
+    expiredUserId.current = userId;
+    setVisible(true);
+  }), []);
 
   const handleReconnect = () => {
     setVisible(false);
     if (navigationRef.isReady()) {
+      // Après la reconnexion, le livreur reprend sur l'écran qu'il quittait.
+      rememberRoutesBeforeExpiry(navigationRef.getRootState() as any, expiredUserId.current);
       navigationRef.reset({ index: 0, routes: [{ name: 'Connexion' }] });
     }
   };

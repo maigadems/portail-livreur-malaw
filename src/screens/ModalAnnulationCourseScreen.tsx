@@ -9,6 +9,7 @@ import { Colors, Radii } from '../constants/theme';
 import { Alert } from '../components/AppAlert';
 import { ABANDON_REASONS, AbandonReason, abandonDelivery } from '../api/deliveries';
 import { useCourse } from '../context/CourseContext';
+import { goHome } from '../navigation/goHome';
 
 const DETAILS_MAX = 500;
 
@@ -54,7 +55,7 @@ export default function ModalAnnulationCourseScreen() {
         reason.blaming
           ? 'La course a été rendue au dispatch. Ce motif est retenu dans votre taux de fiabilité.'
           : 'La course a été rendue au dispatch. Ce motif n\'est pas retenu contre vous.',
-        [{ text: 'OK', onPress: () => navigation.replace('DashboardEnLigne') }],
+        [{ text: 'OK', onPress: () => goHome(navigation) }],
       );
     } catch (e: any) {
       Alert.alert(

@@ -8,6 +8,7 @@ import { Colors, Fonts } from '../constants/theme';
 import LivreurAvatar from '../components/LivreurAvatar';
 import { login } from '../api/auth';
 import { resolveCourierHome } from '../navigation/entry';
+import { finishLogin } from '../navigation/goHome';
 
 const PIN_LENGTH = 4;
 
@@ -40,13 +41,14 @@ export default function SaisirPinScreen() {
   const submitPin = async (fullPin: string) => {
     setLoading(true);
     try {
-      await login(phone, fullPin);
+      const session = await login(phone, fullPin);
       // Même aiguillage qu'au démarrage : un dossier incomplet, en examen ou
       // refusé mène à son écran, pas à un tableau de bord qui refuse tout.
       const home = (await resolveCourierHome()) ?? 'DashboardEnLigne';
       // reset (pas replace) : l'écran d'accueil devient la RACINE de la pile
       // authentifiée. Ainsi aucun "retour" ne peut revenir sur Connexion/SaisirPin.
-      navigation.reset({ index: 0, routes: [{ name: home }] });
+      // Après une expiration, le même livreur retrouve l'écran qu'il quittait.
+      finishLogin(navigation, home, session?.user?.id ?? null);
     } catch (e: any) {
       setError(e?.message ?? 'Numéro ou code PIN incorrect');
       setPin('');
@@ -58,7 +60,7 @@ export default function SaisirPinScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn} hitSlop={8} accessibilityRole="button" accessibilityLabel="Retour">
           <Text style={styles.backArrow}>←</Text>
         </TouchableOpacity>
       </View>

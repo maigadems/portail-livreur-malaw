@@ -112,7 +112,7 @@ export default function CodeConfirmationLivraisonScreen() {
       >
         {/* TopBar */}
         <View style={styles.topBar}>
-          <TouchableOpacity onPress={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('DashboardEnLigne'))} style={styles.backBtn}>
+          <TouchableOpacity onPress={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('DashboardEnLigne'))} style={styles.backBtn} hitSlop={8} accessibilityRole="button" accessibilityLabel="Retour">
             <Text style={styles.backArrow}>←</Text>
           </TouchableOpacity>
           <Text style={styles.topBarTitle}>Code de livraison</Text>

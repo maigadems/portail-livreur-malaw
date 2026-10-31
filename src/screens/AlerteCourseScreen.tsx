@@ -17,6 +17,7 @@ import { getSettings } from '../api/settings';
 import { ApiError, getStoredUser } from '../api/client';
 import { useCourse } from '../context/CourseContext';
 import { Alert } from '../components/AppAlert';
+import { goHome } from '../navigation/goHome';
 
 const fmt = (n: number) => n.toLocaleString('fr-FR');
 
@@ -69,7 +70,7 @@ export default function AlerteCourseScreen() {
     if (done.current) return;
     done.current = true;
     if (navigation.canGoBack()) navigation.goBack();
-    else navigation.replace('DashboardEnLigne');
+    else goHome(navigation);
   }, [navigation]);
 
   // Écran ouvert sans identifiants (ancien appelant) : rien à proposer.

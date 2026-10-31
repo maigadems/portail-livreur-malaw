@@ -9,6 +9,7 @@ import { Colors, Radii } from '../constants/theme';
 import { DeliveryDetail, getDelivery } from '../api/deliveries';
 import { Earnings, getEarnings, getProfile } from '../api/couriers';
 import { useCourse } from '../context/CourseContext';
+import { goHome } from '../navigation/goHome';
 
 const { width } = Dimensions.get('window');
 
@@ -149,7 +150,7 @@ export default function ConfirmationLivraisonScreen() {
               </View>
               <TouchableOpacity
                 style={styles.returnBtn}
-                onPress={() => navigation.replace('MesCourses')}
+                onPress={() => goHome(navigation, 'DashboardEnLigne', { name: 'MesCourses' })}
                 activeOpacity={0.85}
               >
                 <View style={styles.returnBtnShadow} />
@@ -158,7 +159,7 @@ export default function ConfirmationLivraisonScreen() {
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.secondaryBtn}
-                onPress={() => navigation.replace('DashboardEnLigne')}
+                onPress={() => goHome(navigation)}
               >
                 <Text style={styles.secondaryBtnText}>Retour au tableau de bord</Text>
               </TouchableOpacity>
@@ -166,7 +167,7 @@ export default function ConfirmationLivraisonScreen() {
           ) : (
             <TouchableOpacity
               style={styles.returnBtn}
-              onPress={() => navigation.replace('DashboardEnLigne')}
+              onPress={() => goHome(navigation)}
               activeOpacity={0.85}
             >
               <View style={styles.returnBtnShadow} />

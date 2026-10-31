@@ -17,6 +17,7 @@ import {
   Dispute,
   DisputeCategory,
 } from '../api/disputes';
+import { goHome } from '../navigation/goHome';
 
 export default function LitigeScreen() {
   const navigation = useNavigation<any>();
@@ -106,7 +107,7 @@ export default function LitigeScreen() {
           </View>
           <TouchableOpacity
             style={styles.successBtn}
-            onPress={() => navigation.navigate('DashboardEnLigne')}
+            onPress={() => goHome(navigation)}
           >
             <Text style={styles.submitBtnText}>Retour au tableau de bord</Text>
           </TouchableOpacity>
@@ -120,7 +121,7 @@ export default function LitigeScreen() {
       {/* TopAppBar */}
       <View style={styles.topBar}>
         <View style={styles.topBarLeft}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn} hitSlop={8} accessibilityRole="button" accessibilityLabel="Retour">
             <View style={styles.backBtnIcon}>
               <Text style={{ color: Colors.cream, fontSize: 18 }}>←</Text>
             </View>

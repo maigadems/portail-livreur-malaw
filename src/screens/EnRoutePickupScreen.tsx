@@ -60,6 +60,9 @@ export default function EnRoutePickupScreen() {
           <TouchableOpacity
             onPress={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('DashboardEnLigne'))}
             style={styles.backBtn}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Retour"
           >
             <Text style={styles.backArrow}>←</Text>
           </TouchableOpacity>

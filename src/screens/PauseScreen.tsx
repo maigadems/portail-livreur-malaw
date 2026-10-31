@@ -10,6 +10,7 @@ import { ApiError } from '../api/client';
 import { useCourse } from '../context/CourseContext';
 import { Alert } from '../components/AppAlert';
 import { hasLocationPermission, requestLocationPermission } from '../services/locationTracking';
+import { goHome } from '../navigation/goHome';
 
 // duration: 0 = pause à durée indéterminée (pas de minuteur).
 const PAUSE_OPTIONS = [
@@ -137,7 +138,7 @@ export default function PauseScreen() {
       if (!(await hasLocationPermission())) await requestLocationPermission();
       await goOnline();
       await clearPause();
-      navigation.replace('DashboardEnLigne');
+      goHome(navigation);
     } catch (e: any) {
       // 403 : dossier de validation non approuvé, le message du serveur dit
       // où il en est.
@@ -162,7 +163,7 @@ export default function PauseScreen() {
   const handleStayOffline = async () => {
     if (resuming) return;
     await clearPause();
-    navigation.replace('DashboardHorsLigne');
+    goHome(navigation, 'DashboardHorsLigne');
   };
 
   if (!hydrated) {
@@ -259,7 +260,7 @@ export default function PauseScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn} hitSlop={8} accessibilityRole="button" accessibilityLabel="Retour">
           <Text style={styles.backArrow}>←</Text>
         </TouchableOpacity>
         <Text style={styles.topBarTitle}>Prendre une pause</Text>

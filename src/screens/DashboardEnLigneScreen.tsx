@@ -18,6 +18,7 @@ import { ApiError } from '../api/client';
 import { useCourse } from '../context/CourseContext';
 import { Alert } from '../components/AppAlert';
 import { hasLocationPermission, requestLocationPermission } from '../services/locationTracking';
+import { goHome } from '../navigation/goHome';
 
 const { width } = Dimensions.get('window');
 const fmt = (n: number) => n.toLocaleString('fr-FR');
@@ -145,7 +146,7 @@ export default function DashboardEnLigneScreen() {
    */
   useEffect(() => {
     if (!isFocused || serviceLoading || online || activeDeliveries.length > 0) return;
-    navigation.replace('DashboardHorsLigne');
+    goHome(navigation, 'DashboardHorsLigne');
   }, [isFocused, serviceLoading, online, activeDeliveries.length, navigation]);
 
   const handleGoOnline = async () => {
