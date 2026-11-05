@@ -6,6 +6,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { Colors, Radii } from '../constants/theme';
+import LoadError, { unavailable } from '../components/ui/LoadError';
 import { Alert } from '../components/AppAlert';
 import {
   getWallet, listPayouts, requestPayout, cancelPayout,
@@ -40,6 +41,8 @@ export default function RetraitScreen() {
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [payouts, setPayouts] = useState<Payout[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
 
@@ -67,12 +70,11 @@ export default function RetraitScreen() {
     let active = true;
     const isActive = () => active;
     load(isActive)
-      .catch((e: any) => {
-        if (active) Alert.alert('Portefeuille indisponible', e?.message ?? 'Réessayez dans un instant.');
-      })
+      .then(() => { if (active) setLoadError(null); })
+      .catch((e: any) => { if (active) setLoadError(unavailable(e)); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [load]));
+  }, [load, reloadKey]));
 
   const balance = wallet?.balanceXof ?? 0;
   const minimum = wallet?.minWithdrawalXof ?? 0;
@@ -173,6 +175,13 @@ export default function RetraitScreen() {
 
       {loading ? (
         <ActivityIndicator color={Colors.goldLight} style={{ marginTop: 48 }} />
+      ) : loadError && !wallet ? (
+        // Sans solde connu, pas de formulaire : il afficherait 0 FCFA.
+        <LoadError
+          message={loadError}
+          onRetry={() => { setLoading(true); setReloadKey((k) => k + 1); }}
+          style={{ margin: 16 }}
+        />
       ) : (
       <ScrollView
         contentContainerStyle={styles.scrollContent}

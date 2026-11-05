@@ -5,6 +5,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { Colors, Radii } from '../constants/theme';
+import LoadError, { unavailable } from '../components/ui/LoadError';
 import MalawLogo from '../components/MalawLogo';
 import LivreurAvatar from '../components/LivreurAvatar';
 import { getMyDeliveries, CourierDelivery } from '../api/couriers';
@@ -39,6 +40,8 @@ export default function LitigeScreen() {
   // l'issue d'un litige que par une notification, facile à manquer.
   const [myDisputes, setMyDisputes] = useState<Dispute[] | null>(null);
   const [disputesError, setDisputesError] = useState<string | null>(null);
+  const [deliveriesError, setDeliveriesError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -57,12 +60,13 @@ export default function LitigeScreen() {
         // Un litige porte sur une course réellement effectuée : on propose les
         // 10 dernières, la plus récente en tête.
         setDeliveries(list.slice(0, 10));
+        setDeliveriesError(null);
         if (list.length === 1) setOrderId(list[0].order.id);
       })
-      .catch(() => {})
+      .catch((e: any) => { if (active) setDeliveriesError(unavailable(e)); })
       .finally(() => { if (active) setLoadingDeliveries(false); });
     return () => { active = false; };
-  }, [presetOrderId]);
+  }, [presetOrderId, reloadKey]);
 
   const selected = deliveries.find((d) => d.order.id === orderId);
   const contextLabel = presetLabel ?? selected?.order.restaurant.name ?? null;
@@ -189,6 +193,8 @@ export default function LitigeScreen() {
             <View style={styles.loadingBox}>
               <ActivityIndicator color={Colors.goldLight} />
             </View>
+          ) : deliveriesError ? (
+            <LoadError message={deliveriesError} onRetry={() => { setLoadingDeliveries(true); setReloadKey((k) => k + 1); }} />
           ) : deliveries.length === 0 ? (
             <View style={styles.emptyBox}>
               <Text style={styles.emptyText}>

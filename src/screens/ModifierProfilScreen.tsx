@@ -5,6 +5,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { Colors, Radii } from '../constants/theme';
+import LoadError, { unavailable } from '../components/ui/LoadError';
 import LivreurAvatar from '../components/LivreurAvatar';
 import { getProfile } from '../api/couriers';
 import { updateProfile } from '../api/auth';
@@ -25,19 +26,23 @@ export default function ModifierProfilScreen() {
   const [savingAvatar, setSavingAvatar] = useState(false);
 
   // Charge le profil réel du livreur.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
   useFocusEffect(useCallback(() => {
     let active = true;
     getProfile().then((p) => {
       if (!active) return;
+      setLoadError(null);
       setNom(p.name ?? '');
       setPhone(p.phone ?? '');
       setAvatarUrl(p.avatarUrl ?? null);
       const parts = [p.vehicleType, p.vehicleBrand, p.vehicleColor].filter(Boolean);
       setVehicule(parts.join(' • '));
       setImmat(p.vehiclePlate ?? '');
-    }).catch(() => {});
+    }).catch((e: any) => { if (active) setLoadError(unavailable(e)); });
     return () => { active = false; };
-  }, []));
+  }, [reloadKey]));
 
   const handleChangeAvatar = async () => {
     if (savingAvatar) return;
@@ -86,6 +91,10 @@ export default function ModifierProfilScreen() {
         </TouchableOpacity>
       </View>
 
+      {/* Sans profil chargé, pas de formulaire vide à enregistrer. */}
+      {loadError ? (
+        <LoadError message={loadError} onRetry={() => setReloadKey((k) => k + 1)} style={{ margin: 16 }} />
+      ) : (
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
@@ -190,6 +199,7 @@ export default function ModifierProfilScreen() {
           </TouchableOpacity>
         </View>
       </ScrollView>
+      )}
     </SafeAreaView>
   );
 }

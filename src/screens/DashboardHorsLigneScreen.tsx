@@ -6,6 +6,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { Colors, Radii } from '../constants/theme';
+import LoadError, { unavailable } from '../components/ui/LoadError';
 import BottomNavBar from '../components/BottomNavBar';
 import MalawLogo from '../components/MalawLogo';
 import { getEarnings, Earnings } from '../api/couriers';
@@ -30,13 +31,15 @@ export default function DashboardHorsLigneScreen() {
   const { online, goOnline } = useCourse();
   const [earnings, setEarnings] = useState<Earnings | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [going, setGoing] = useState(false);
 
   const load = useCallback(async () => {
     try {
       setEarnings(await getEarnings());
-    } catch {
-      // Hors-ligne ou session expirée : on n'affiche simplement aucun chiffre.
+      setLoadError(null);
+    } catch (e: any) {
+      setLoadError(unavailable(e));
     } finally {
       setLoading(false);
     }
@@ -111,6 +114,8 @@ export default function DashboardHorsLigneScreen() {
             pas : mieux vaut rien qu'un montant plausible. */}
         {loading ? (
           <ActivityIndicator color={Colors.darkGreen} style={{ marginVertical: 16 }} />
+        ) : loadError ? (
+          <LoadError onLight message={loadError} onRetry={() => { setLoading(true); void load(); }} />
         ) : earnings ? (
           <TouchableOpacity style={styles.weeklySummary} onPress={() => navigation.navigate('DetailsHebdos')} activeOpacity={0.85}>
             <View style={styles.weeklySummaryInner}>

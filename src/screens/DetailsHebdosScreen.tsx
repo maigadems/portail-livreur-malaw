@@ -5,10 +5,10 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { Colors, Radii } from '../constants/theme';
+import LoadError, { unavailable } from '../components/ui/LoadError';
 import BottomNavBar from '../components/BottomNavBar';
 import MalawLogo from '../components/MalawLogo';
 import LivreurAvatar from '../components/LivreurAvatar';
-import { Alert } from '../components/AppAlert';
 import { getEarnings, getMyDeliveries, Earnings, CourierDelivery } from '../api/couriers';
 
 const fmt = (n: number) => n.toLocaleString('fr-FR');
@@ -33,6 +33,8 @@ export default function DetailsHebdosScreen() {
   const [earnings, setEarnings] = useState<Earnings | null>(null);
   const [deliveries, setDeliveries] = useState<CourierDelivery[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   // 0 = semaine en cours, 1 = semaine précédente, etc.
   const [weekOffset, setWeekOffset] = useState(0);
 
@@ -43,13 +45,12 @@ export default function DetailsHebdosScreen() {
         if (!active) return;
         setEarnings(earn);
         setDeliveries(list);
+        setLoadError(null);
       })
-      .catch((e: any) => {
-        if (active) Alert.alert('Gains indisponibles', e?.message ?? 'Réessayez dans un instant.');
-      })
+      .catch((e: any) => { if (active) setLoadError(unavailable(e)); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, []));
+  }, [reloadKey]));
 
   const delivered = useMemo(
     () => deliveries.filter((d) => d.status === 'DELIVERED' && d.deliveredAt),
@@ -154,6 +155,8 @@ export default function DetailsHebdosScreen() {
 
         {loading ? (
           <ActivityIndicator color={Colors.goldLight} style={{ marginVertical: 32 }} />
+        ) : loadError ? (
+          <LoadError message={loadError} onRetry={() => { setLoading(true); setReloadKey((k) => k + 1); }} />
         ) : (
         <>
         <View style={styles.summaryCard}>

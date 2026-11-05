@@ -6,6 +6,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { Colors, Radii } from '../constants/theme';
+import LoadError, { unavailable } from '../components/ui/LoadError';
 import { me } from '../api/auth';
 import { listAvailableDeliveries, assignDelivery, AvailableDelivery, MAX_ACTIVE_DELIVERIES } from '../api/deliveries';
 import { getIgnoredIds } from '../api/ignoredDeliveries';
@@ -30,6 +31,7 @@ export default function CoursesDisponiblesScreen() {
   const [deliveries, setDeliveries] = useState<AvailableDelivery[]>([]);
   const [courierId, setCourierId] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
   // Canal temps réel confirmé par le serveur ? Tant que non, on sonde.
@@ -51,8 +53,10 @@ export default function CoursesDisponiblesScreen() {
         return tb - ta;
       });
       setDeliveries(sorted);
-    } catch {
-      // hors-ligne / session : liste vide
+      setLoadError(null);
+    } catch (e: any) {
+      // Pas de liste vide : elle se lirait « aucune course à proximité ».
+      setLoadError(unavailable(e));
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -131,6 +135,8 @@ export default function CoursesDisponiblesScreen() {
 
       {loading ? (
         <ActivityIndicator color={Colors.greenMid} style={{ marginTop: 40 }} />
+      ) : loadError ? (
+        <LoadError message={loadError} onRetry={() => { setLoading(true); void load(); }} style={{ margin: 16 }} />
       ) : (
         <ScrollView
           contentContainerStyle={styles.scrollContent}

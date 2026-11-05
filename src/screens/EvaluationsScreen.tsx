@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 
 import { Colors, Radii } from '../constants/theme';
+import LoadError, { unavailable } from '../components/ui/LoadError';
 import BottomNavBar from '../components/BottomNavBar';
 import { Alert } from '../components/AppAlert';
 import {
@@ -39,6 +40,7 @@ export default function EvaluationsScreen() {
   const [reviews, setReviews] = useState<CourierReview[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
 
@@ -58,7 +60,7 @@ export default function EvaluationsScreen() {
       try {
         await load();
       } catch (e: any) {
-        if (active) Alert.alert('Avis indisponibles', e?.message ?? 'Réessayez plus tard.');
+        if (active) setLoadError(unavailable(e));
       } finally {
         if (active) setLoading(false);
       }
@@ -99,6 +101,18 @@ export default function EvaluationsScreen() {
   const countFor = (n: number) => Number(breakdown[String(n)] ?? 0);
   const visible = reviews.filter((r) => matchesFilter(r, filter));
 
+  const retry = async () => {
+    setLoading(true);
+    try {
+      await load();
+      setLoadError(null);
+    } catch (e: any) {
+      setLoadError(unavailable(e));
+    } finally {
+      setLoading(false);
+    }
+  };
+
   if (loading) {
     return (
       <SafeAreaView style={[styles.container, styles.centered]}>
@@ -124,7 +138,9 @@ export default function EvaluationsScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.goldLight} />
         }
       >
-        {total === 0 ? (
+        {loadError && !summary ? (
+          <LoadError message={loadError} onRetry={retry} />
+        ) : total === 0 ? (
           <View style={styles.emptyCard}>
             <Text style={styles.emptyIcon}>⭐</Text>
             <Text style={styles.emptyTitle}>Vous n'avez pas encore reçu d'avis</Text>

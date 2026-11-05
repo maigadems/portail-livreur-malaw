@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 
 import { Colors, Radii } from '../constants/theme';
+import LoadError, { unavailable } from '../components/ui/LoadError';
 import BottomNavBar from '../components/BottomNavBar';
 import LivreurAvatar from '../components/LivreurAvatar';
 import { Alert } from '../components/AppAlert';
@@ -95,6 +96,8 @@ export default function NotificationsScreen() {
   const [items, setItems] = useState<AppNotification[]>([]);
   const [activeFilter, setActiveFilter] = useState<NotificationFilter>('all');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [markingAll, setMarkingAll] = useState(false);
 
@@ -104,13 +107,11 @@ export default function NotificationsScreen() {
     useCallback(() => {
       let active = true;
       listNotifications(50)
-        .then((list) => { if (active) setItems(list); })
-        .catch((e: any) => {
-          if (active) Alert.alert('Notifications indisponibles', e?.message ?? 'Réessayez plus tard.');
-        })
+        .then((list) => { if (active) { setItems(list); setLoadError(null); } })
+        .catch((e: any) => { if (active) setLoadError(unavailable(e)); })
         .finally(() => { if (active) setLoading(false); });
       return () => { active = false; };
-    }, []),
+    }, [reloadKey]),
   );
 
   const onRefresh = async () => {
@@ -232,6 +233,8 @@ export default function NotificationsScreen() {
 
         {loading ? (
           <ActivityIndicator color={Colors.gold} style={{ marginTop: 40 }} />
+        ) : loadError && items.length === 0 ? (
+          <LoadError message={loadError} onRetry={() => { setLoading(true); setReloadKey((k) => k + 1); }} />
         ) : visible.length === 0 ? (
           <View style={styles.emptyCard}>
             <Text style={styles.emptyIcon}>🔔</Text>

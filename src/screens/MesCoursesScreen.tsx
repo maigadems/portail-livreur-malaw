@@ -12,6 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 
 import { Colors, Radii } from '../constants/theme';
+import LoadError from '../components/ui/LoadError';
 import BottomNavBar from '../components/BottomNavBar';
 import { useCourse } from '../context/CourseContext';
 import { ActiveDelivery } from '../api/deliveries';
@@ -51,7 +52,7 @@ function stepLabel(status: string): string {
 
 export default function MesCoursesScreen() {
   const navigation = useNavigation<any>();
-  const { activeDeliveries, currentId, loading, refresh, selectCourse } = useCourse();
+  const { activeDeliveries, currentId, loading, loadFailed, refresh, selectCourse } = useCourse();
   const [refreshing, setRefreshing] = useState(false);
 
   useFocusEffect(
@@ -84,6 +85,8 @@ export default function MesCoursesScreen() {
 
       {loading ? (
         <ActivityIndicator color={Colors.greenMid} style={{ marginTop: 40 }} />
+      ) : loadFailed && activeDeliveries.length === 0 ? (
+        <LoadError message="Impossible de charger vos courses." onRetry={onRefresh} style={{ margin: 16 }} />
       ) : (
         <ScrollView
           contentContainerStyle={styles.scroll}

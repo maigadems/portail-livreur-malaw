@@ -8,6 +8,7 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import Constants from 'expo-constants';
 
 import { Colors, Radii } from '../constants/theme';
+import LoadError, { unavailable } from '../components/ui/LoadError';
 import { Alert } from '../components/AppAlert';
 import {
   getSettings, updateSettings, changePin, deleteAccount, UserSettings,
@@ -244,6 +245,8 @@ export default function ParametresScreen() {
   const navigation = useNavigation<any>();
   const [settings, setSettings] = useState<UserSettings | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   /** Une écriture en vol : on gèle les interrupteurs le temps de la réponse. */
   const [saving, setSaving] = useState(false);
   const [locationGranted, setLocationGranted] = useState<boolean | null>(null);
@@ -253,13 +256,11 @@ export default function ParametresScreen() {
   useEffect(() => {
     let active = true;
     getSettings()
-      .then((s) => { if (active) setSettings(s); })
-      .catch((e: any) => {
-        if (active) Alert.alert('Préférences indisponibles', e?.message ?? 'Réessayez plus tard.');
-      })
+      .then((s) => { if (active) { setSettings(s); setLoadError(null); } })
+      .catch((e: any) => { if (active) setLoadError(unavailable(e)); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, []);
+  }, [reloadKey]);
 
   // Relu à chaque retour sur l'écran : le livreur peut avoir changé la
   // permission dans les réglages du téléphone entre-temps.
@@ -393,11 +394,10 @@ export default function ParametresScreen() {
             </View>
           </>
         ) : (
-          <View style={styles.settingsGroup}>
-            <Text style={styles.unavailable}>
-              Préférences indisponibles. Vérifiez votre connexion puis rouvrez cet écran.
-            </Text>
-          </View>
+          <LoadError
+            message={loadError ?? 'Préférences indisponibles.'}
+            onRetry={() => { setLoading(true); setReloadKey((k) => k + 1); }}
+          />
         )}
 
         {/* Confidentialité */}
@@ -557,14 +557,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(65,72,67,0.4)',
     overflow: 'hidden',
-  },
-  unavailable: {
-    padding: 16,
-    fontSize: 13,
-    fontWeight: '500',
-    color: Colors.muted,
-    fontFamily: 'Manrope_500Medium',
-    lineHeight: 20,
   },
   settingRow: {
     flexDirection: 'row',

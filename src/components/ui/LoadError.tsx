@@ -7,18 +7,25 @@ import { Colors, Fonts, Radii } from '../../constants/theme';
  * bouton pour réessayer. Un écran resté vide après une coupure laissait le
  * livreur sans savoir s'il devait attendre, revenir ou appeler le support.
  */
+/** Message d'un échec de chargement, prêt pour LoadError. */
+export const unavailable = (e: any): string => e?.message ?? 'Réessayez dans un instant.';
+
 export default function LoadError({
   message,
   onRetry,
   style,
+  onLight = false,
 }: {
   message: string;
   onRetry?: () => void;
   style?: StyleProp<ViewStyle>;
+  /** Sur un fond clair : le texte rose pâle y serait illisible. */
+  onLight?: boolean;
 }) {
   return (
     <View style={[styles.box, style]} accessibilityRole="alert">
-      <Text style={styles.message}>{message}</Text>
+      <Text style={[styles.title, onLight && styles.textOnLight]}>Données indisponibles</Text>
+      <Text style={[styles.message, onLight && styles.textOnLight]}>{message}</Text>
       {onRetry ? (
         <TouchableOpacity
           style={styles.button}
@@ -42,7 +49,9 @@ const styles = StyleSheet.create({
     gap: 12,
     alignItems: 'flex-start',
   },
+  title: { color: Colors.errorLight, fontSize: 15, fontFamily: Fonts.manrope.bold },
   message: { color: Colors.errorLight, fontSize: 14, lineHeight: 20, fontFamily: Fonts.manrope.medium },
+  textOnLight: { color: Colors.errorBg },
   button: {
     minHeight: 44,
     paddingHorizontal: 18,

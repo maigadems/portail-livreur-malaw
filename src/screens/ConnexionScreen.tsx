@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Colors, Fonts, Radii } from '../constants/theme';
+import { goHome } from '../navigation/goHome';
 import Button from '../components/ui/Button';
 import { FieldLabel } from '../components/ui/Input';
 import { courierExists } from '../api/auth';
@@ -16,6 +17,9 @@ export default function ConnexionScreen() {
   const [phone, setPhone] = useState('');
   const [error, setError] = useState('');
   const [notFound, setNotFound] = useState(false);
+  // Serveur injoignable : personne ne peut se connecter, mais l'app reste
+  // ouvrable. Chaque écran dira alors que ses données sont indisponibles.
+  const [unreachable, setUnreachable] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const handleContinue = async () => {
@@ -30,6 +34,7 @@ export default function ConnexionScreen() {
     const fullPhone = `+221${local}`;
     setError('');
     setNotFound(false);
+    setUnreachable(false);
     setLoading(true);
     try {
       // Vérifie qu'un compte livreur existe avant de demander le PIN.
@@ -41,6 +46,7 @@ export default function ConnexionScreen() {
       navigation.navigate('SaisirPin', { phone: fullPhone });
     } catch (e: any) {
       setError(e?.message ?? 'Impossible de vérifier le numéro. Réessayez.');
+      setUnreachable(e?.status === 0);
     } finally {
       setLoading(false);
     }
@@ -111,6 +117,16 @@ export default function ConnexionScreen() {
             </View>
 
             {error ? <Text style={styles.errorText}>{error}</Text> : null}
+
+            {unreachable ? (
+              <TouchableOpacity
+                onPress={() => goHome(navigation, 'DashboardHorsLigne')}
+                style={styles.notFoundBtn}
+                accessibilityRole="button"
+              >
+                <Text style={styles.notFoundBtnText}>Continuer sans connexion</Text>
+              </TouchableOpacity>
+            ) : null}
 
             {/* Compte introuvable → invite à s'inscrire */}
             {notFound ? (

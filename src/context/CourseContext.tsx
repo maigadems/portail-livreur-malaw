@@ -50,6 +50,8 @@ type CourseContextValue = {
   /** Course sur laquelle le livreur travaille en ce moment. */
   current: ActiveDelivery | null;
   currentId: string | null;
+  /** Le dernier chargement des courses a échoué : la liste n'est pas à jour. */
+  loadFailed: boolean;
   /** Vrai tant que le premier chargement n'a pas abouti. */
   loading: boolean;
   /** Le livreur est-il en service ? */
@@ -70,6 +72,7 @@ export function CourseProvider({ children }: { children: React.ReactNode }) {
   const [activeDeliveries, setActiveDeliveries] = useState<ActiveDelivery[]>([]);
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [online, setOnline] = useState(false);
   const [live, setLive] = useState(false);
 
@@ -80,11 +83,16 @@ export function CourseProvider({ children }: { children: React.ReactNode }) {
   const refresh = useCallback(async () => {
     try {
       const [items, profile] = await Promise.all([
-        getActiveDeliveries().catch(() => [] as ActiveDelivery[]),
+        getActiveDeliveries().catch(() => null),
         getProfile().catch(() => null),
       ]);
-      setActiveDeliveries(items);
       if (profile) setOnline(Boolean(profile.courierAvailable));
+      setLoadFailed(items === null);
+      // Échec de lecture : on garde les courses connues. Une liste vidée
+      // faisait disparaître la course en cours et couper son suivi GPS à la
+      // moindre coupure réseau.
+      if (items === null) return;
+      setActiveDeliveries(items);
 
       // Une course choisie qui n'existe plus (livrée, abandonnée, annulée)
       // ne doit pas rester sélectionnée.
@@ -229,6 +237,7 @@ export function CourseProvider({ children }: { children: React.ReactNode }) {
     const current = activeDeliveries.find((d) => d.id === currentId) ?? null;
     return {
       activeDeliveries,
+      loadFailed,
       current,
       currentId: current?.id ?? null,
       loading,
@@ -240,7 +249,7 @@ export function CourseProvider({ children }: { children: React.ReactNode }) {
       goOnline,
       goOffline,
     };
-  }, [activeDeliveries, currentId, loading, online, live, refresh, selectCourse, goOnline, goOffline]);
+  }, [activeDeliveries, loadFailed, currentId, loading, online, live, refresh, selectCourse, goOnline, goOffline]);
 
   return <CourseContext.Provider value={value}>{children}</CourseContext.Provider>;
 }

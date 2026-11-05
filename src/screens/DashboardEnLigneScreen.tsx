@@ -6,6 +6,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { Colors, Fonts, Radii } from '../constants/theme';
+import LoadError, { unavailable } from '../components/ui/LoadError';
 import BottomNavBar from '../components/BottomNavBar';
 import MalawLogo from '../components/MalawLogo';
 import LivreurAvatar from '../components/LivreurAvatar';
@@ -49,6 +50,7 @@ export default function DashboardEnLigneScreen() {
   const [earnings, setEarnings] = useState<Earnings | null>(null);
   const [profile, setProfile] = useState<CourierProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [accepting, setAccepting] = useState(false);
   const [goingOnline, setGoingOnline] = useState(false);
 
@@ -56,7 +58,7 @@ export default function DashboardEnLigneScreen() {
     try {
       const [user, items, earn, prof] = await Promise.all([
         me(),
-        listAvailableDeliveries().catch(() => []),
+        listAvailableDeliveries(),
         getEarnings().catch(() => null),
         getProfile().catch(() => null),
       ]);
@@ -69,9 +71,11 @@ export default function DashboardEnLigneScreen() {
       setDeliveries(items.filter((d) => !ignored.includes(d.id)));
       setEarnings(earn);
       setProfile(prof);
+      setLoadError(null);
     } catch (e: any) {
-      // Hors-ligne ou session expirée : le dashboard reste utilisable,
-      // affiche juste une liste vide.
+      // Le tableau de bord reste utilisable, mais une liste vide se lirait
+      // « aucune course » : l'échec est signalé à sa place.
+      setLoadError(unavailable(e));
     } finally {
       setLoading(false);
     }
@@ -406,6 +410,8 @@ export default function DashboardEnLigneScreen() {
 
           {loading ? (
             <ActivityIndicator color={Colors.greenMid} style={{ marginVertical: 24 }} />
+          ) : loadError ? (
+            <LoadError message={loadError} onRetry={() => { setLoading(true); void reload(); }} />
           ) : !nearest ? (
             <View style={styles.emptyCourses}>
               <Text style={styles.emptyCoursesText}>Aucune course disponible pour le moment.</Text>
@@ -485,11 +491,11 @@ export default function DashboardEnLigneScreen() {
               <Text style={styles.eyeIcon}>👁</Text>
             </View>
             <View style={styles.earningsAmount}>
-              <Text style={styles.earningsValue}>{fmt(earnings?.today.totalXof ?? 0)}</Text>
+              <Text style={styles.earningsValue}>{earnings ? fmt(earnings.today.totalXof) : '—'}</Text>
               <Text style={styles.earningsCurrency}>FCFA</Text>
             </View>
             <Text style={styles.earningsChange}>
-              {(earnings?.today.count ?? 0)} course{(earnings?.today.count ?? 0) > 1 ? 's' : ''} aujourd'hui
+              {earnings ? `${earnings.today.count} course${earnings.today.count > 1 ? 's' : ''} aujourd'hui` : 'Gains indisponibles'}
             </Text>
           </TouchableOpacity>
 

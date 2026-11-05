@@ -6,6 +6,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { Colors, Radii } from '../constants/theme';
+import LoadError, { unavailable } from '../components/ui/LoadError';
 import BottomNavBar from '../components/BottomNavBar';
 import MalawLogo from '../components/MalawLogo';
 import LivreurAvatar from '../components/LivreurAvatar';
@@ -26,12 +27,14 @@ export default function HistoriqueScreen() {
   const [active, setActive] = useState<ActiveDelivery[]>([]);
   const [suggested, setSuggested] = useState<AvailableDelivery | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useFocusEffect(useCallback(() => {
     let running = true;
     Promise.all([
-      getMyDeliveries().catch(() => []),
-      getActiveDeliveries().catch(() => []),
+      getMyDeliveries(),
+      getActiveDeliveries(),
       listAvailableDeliveries().catch(() => []),
       getIgnoredIds().catch(() => []),
     ])
@@ -39,6 +42,7 @@ export default function HistoriqueScreen() {
         if (!running) return;
         setDeliveries(list);
         setActive(act);
+        setLoadError(null);
         // Aucune course en cours → on suggère la dernière course disponible
         // (non ignorée par ce livreur), pour qu'il en ait toujours une sous
         // la main dans "Mes livraisons".
@@ -51,10 +55,10 @@ export default function HistoriqueScreen() {
           setSuggested(null);
         }
       })
-      .catch(() => {})
+      .catch((e: any) => { if (running) setLoadError(unavailable(e)); })
       .finally(() => { if (running) setLoading(false); });
     return () => { running = false; };
-  }, []));
+  }, [reloadKey]));
 
   const isToday = (iso: string | null) => {
     if (!iso) return false;
@@ -97,6 +101,8 @@ export default function HistoriqueScreen() {
 
         {loading ? (
           <ActivityIndicator color={Colors.goldLight} style={{ paddingVertical: 40 }} />
+        ) : loadError ? (
+          <LoadError message={loadError} onRetry={() => { setLoading(true); setReloadKey((k) => k + 1); }} />
         ) : (
           <>
             {/* Section EN COURS — une carte par course active, ancien→récent */}

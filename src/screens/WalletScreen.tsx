@@ -6,6 +6,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { Colors, Radii } from '../constants/theme';
+import LoadError, { unavailable } from '../components/ui/LoadError';
 import BottomNavBar from '../components/BottomNavBar';
 import { Alert } from '../components/AppAlert';
 import { getEarnings, Earnings } from '../api/couriers';
@@ -41,6 +42,8 @@ export default function WalletScreen() {
   const [earnings, setEarnings] = useState<Earnings | null>(null);
   const [recent, setRecent] = useState<LedgerEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
 
   // Historique des demandes de retrait : chargé à la demande, dans une modale,
@@ -55,7 +58,7 @@ export default function WalletScreen() {
     const [w, e, entries] = await Promise.all([
       getWallet(),
       getEarnings().catch(() => null),
-      listEntries({ limit: 5 }).catch(() => ({ items: [], nextCursor: null })),
+      listEntries({ limit: 5 }),
     ]);
     if (!isActive()) return;
     setWallet(w);
@@ -67,17 +70,17 @@ export default function WalletScreen() {
     let active = true;
     const isActive = () => active;
     load(isActive)
-      .catch((e: any) => {
-        if (active) Alert.alert('Portefeuille indisponible', e?.message ?? 'Réessayez dans un instant.');
-      })
+      .then(() => { if (active) setLoadError(null); })
+      .catch((e: any) => { if (active) setLoadError(unavailable(e)); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [load]));
+  }, [load, reloadKey]));
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
     load(() => true)
-      .catch(() => {})
+      .then(() => setLoadError(null))
+      .catch((e: any) => setLoadError(unavailable(e)))
       .finally(() => setRefreshing(false));
   }, [load]);
 
@@ -117,12 +120,21 @@ export default function WalletScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.goldLight} />
         }
       >
-        {/* Solde du portefeuille serveur */}
+        {loadError ? (
+          <LoadError
+            message={loadError}
+            onRetry={() => { setLoading(true); setReloadKey((k) => k + 1); }}
+            style={{ marginBottom: 16 }}
+          />
+        ) : null}
+
+        {/* Solde du portefeuille serveur : jamais de 0 FCFA tant qu'il n'est
+            pas connu, ce serait une fausse information. */}
         <View style={styles.balanceCard}>
           <View style={styles.balanceCardDecor} />
           <View style={styles.balanceCardDecor2} />
           <Text style={styles.balanceLabel}>SOLDE DISPONIBLE</Text>
-          <Text style={styles.balanceValue}>{loading ? '—' : fmt(balance)}</Text>
+          <Text style={styles.balanceValue}>{loading || !wallet ? '—' : fmt(balance)}</Text>
           <Text style={styles.balanceCurrency}>FCFA</Text>
 
           {earnings && (
@@ -142,7 +154,7 @@ export default function WalletScreen() {
           <View style={styles.paymentMethodBadge}>
             <Text style={styles.paymentMethodIcon}>💰</Text>
             <Text style={styles.paymentMethodText}>
-              {loading ? 'Chargement…' : `${fmt(lifetime)} FCFA gagnés depuis le début`}
+              {loading ? 'Chargement…' : !wallet ? 'Montant indisponible' : `${fmt(lifetime)} FCFA gagnés depuis le début`}
             </Text>
           </View>
         </View>
@@ -224,7 +236,7 @@ export default function WalletScreen() {
           <View style={styles.txList}>
             {loading ? (
               <ActivityIndicator color={Colors.goldLight} style={{ paddingVertical: 20 }} />
-            ) : recent.length === 0 ? (
+            ) : loadError ? null : recent.length === 0 ? (
               <Text style={styles.emptyText}>Aucun mouvement sur votre portefeuille.</Text>
             ) : (
               recent.map((entry) => (

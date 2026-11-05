@@ -6,6 +6,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { Colors, Radii } from '../constants/theme';
+import LoadError, { unavailable } from '../components/ui/LoadError';
 import BottomNavBar from '../components/BottomNavBar';
 import { Alert } from '../components/AppAlert';
 import { listEntries, LedgerEntry, LedgerEntryType } from '../api/wallet';
@@ -56,6 +57,8 @@ export default function TransactionsScreen() {
   const [entries, setEntries] = useState<LedgerEntry[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const filters: TxFilter[] = ['Tout', 'Gains', 'Retraits', 'Espèces'];
 
@@ -66,13 +69,12 @@ export default function TransactionsScreen() {
         if (!active) return;
         setEntries(res.items);
         setCursor(res.nextCursor);
+        setLoadError(null);
       })
-      .catch((e: any) => {
-        if (active) Alert.alert('Relevé indisponible', e?.message ?? 'Réessayez dans un instant.');
-      })
+      .catch((e: any) => { if (active) setLoadError(unavailable(e)); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, []));
+  }, [reloadKey]));
 
   const loadMore = useCallback(() => {
     if (!cursor || loadingMore) return;
@@ -111,6 +113,14 @@ export default function TransactionsScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
+        {loadError ? (
+          <LoadError
+            message={loadError}
+            onRetry={() => { setLoading(true); setReloadKey((k) => k + 1); }}
+            style={{ marginBottom: 16 }}
+          />
+        ) : (
+        <>
         <View style={styles.summaryRow}>
           <View style={styles.summaryCard}>
             <Text style={styles.summaryLabel}>ENTRANTS</Text>
@@ -129,6 +139,8 @@ export default function TransactionsScreen() {
           Calculé sur les {filtered.length} écriture{filtered.length > 1 ? 's' : ''} affichée
           {filtered.length > 1 ? 's' : ''}
         </Text>
+        </>
+        )}
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
           <View style={styles.filterRow}>
@@ -156,7 +168,7 @@ export default function TransactionsScreen() {
           </View>
         )}
 
-        {loading ? (
+        {loadError ? null : loading ? (
           <ActivityIndicator color={Colors.goldLight} style={{ marginVertical: 32 }} />
         ) : (
           <View style={styles.txList}>
@@ -188,7 +200,7 @@ export default function TransactionsScreen() {
           </View>
         )}
 
-        {!loading && filtered.length === 0 && (
+        {!loading && !loadError && filtered.length === 0 && (
           <View style={styles.emptyState}>
             <Text style={styles.emptyEmoji}>📭</Text>
             <Text style={styles.emptyText}>Aucune écriture dans cette catégorie</Text>
