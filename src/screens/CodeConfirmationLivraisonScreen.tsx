@@ -32,7 +32,7 @@ export default function CodeConfirmationLivraisonScreen() {
   const [verifying, setVerifying] = useState(false);
   const [order, setOrder] = useState<any>(null);
   useCourseGuard(deliveryId, orderId);
-  const inputRefs = useRef<(TextInput | null)[]>([]);
+  const inputRefs = useRef<(React.ComponentRef<typeof TextInput> | null)[]>([]);
 
   useFocusEffect(useCallback(() => {
     let active = true;

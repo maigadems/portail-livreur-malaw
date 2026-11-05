@@ -27,7 +27,7 @@ export default function OTPScreen() {
   const [devOtp, setDevOtp] = useState<string | undefined>(route.params?.devOtp);
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState('');
-  const inputRefs = useRef<(TextInput | null)[]>([]);
+  const inputRefs = useRef<(React.ComponentRef<typeof TextInput> | null)[]>([]);
 
   useEffect(() => {
     if (countdown === 0) { setCanResend(true); return; }
