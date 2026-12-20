@@ -21,9 +21,9 @@ import ApprobationReussieScreen from '../screens/ApprobationReussieScreen';
 import RefusCandidatureScreen from '../screens/RefusCandidatureScreen';
 
 // Dashboard
+// Un seul accueil, en service comme hors service : l'interrupteur ACTIF /
+// INACTIF bascule sur place (plus d'écran Pause ni d'accueil hors ligne).
 import DashboardEnLigneScreen from '../screens/DashboardEnLigneScreen';
-import DashboardHorsLigneScreen from '../screens/DashboardHorsLigneScreen';
-import PauseScreen from '../screens/PauseScreen';
 
 // Course flow
 import AlerteCourseScreen from '../screens/AlerteCourseScreen';
@@ -45,7 +45,6 @@ import ModalDeconnexionScreen from '../screens/ModalDeconnexionScreen';
 // Wallet & finances
 import WalletScreen from '../screens/WalletScreen';
 import RetraitScreen from '../screens/RetraitScreen';
-import TransactionsScreen from '../screens/TransactionsScreen';
 import RecuCourseScreen from '../screens/RecuCourseScreen';
 import DetailsHebdosScreen from '../screens/DetailsHebdosScreen';
 
@@ -57,7 +56,6 @@ import ParametresScreen from '../screens/ParametresScreen';
 import EvaluationsScreen from '../screens/EvaluationsScreen';
 
 // Historique & support
-import HistoriqueScreen from '../screens/HistoriqueScreen';
 import DetailLivraisonScreen from '../screens/DetailLivraisonScreen';
 import AideScreen from '../screens/AideScreen';
 import LitigeScreen from '../screens/LitigeScreen';
@@ -95,12 +93,10 @@ export type RootStackParamList = {
   RefusCandidature: { reason?: string } | undefined;
   // Dashboard
   DashboardEnLigne: undefined;
-  DashboardHorsLigne: undefined;
   CoursesDisponibles: undefined;
-  Pause: undefined;
   // Course flow — deliveryId/orderId circulent via les params une fois la
   // course acceptée (POST /deliveries/:id/assign).
-  AlerteCourse: { deliveryId: string; orderId: string; earnings: number; distanceKm?: number } | undefined;
+  AlerteCourse: { deliveryId: string; orderId: string; netEarnings?: number; tipXof?: number; distanceKm?: number } | undefined;
   EnRoutePickup: { deliveryId: string; orderId: string };
   PickupConfirme: { deliveryId: string; orderId: string };
   // Les écrans d'incident portent désormais la course concernée : sans elle
@@ -120,7 +116,6 @@ export type RootStackParamList = {
   // Wallet
   Wallet: undefined;
   Retrait: undefined;
-  Transactions: undefined;
   /** Reçu d'une course terminée — exige la course à afficher. */
   RecuCourse: { deliveryId: string };
   DetailsHebdos: undefined;
@@ -131,7 +126,6 @@ export type RootStackParamList = {
   Parametres: undefined;
   Evaluations: undefined;
   // Support
-  Historique: undefined;
   DetailLivraison: { deliveryId: string };
   Aide: undefined;
   // Litige : `orderId` cible directement la course concernée (depuis le
@@ -182,10 +176,8 @@ export default function Navigation() {
 
         {/* Dashboard — fade pour les transitions navbar */}
         <Stack.Screen name="DashboardEnLigne" component={DashboardEnLigneScreen} options={fadeTransition as any} />
-        <Stack.Screen name="DashboardHorsLigne" component={DashboardHorsLigneScreen} options={fadeTransition as any} />
         <Stack.Screen name="CoursesDisponibles" component={CoursesDisponiblesScreen} />
         <Stack.Screen name="MesCourses" component={MesCoursesScreen} options={fadeTransition as any} />
-        <Stack.Screen name="Pause" component={PauseScreen} />
 
         {/* Course flow */}
         <Stack.Screen name="AlerteCourse" component={AlerteCourseScreen} />
@@ -213,7 +205,6 @@ export default function Navigation() {
         {/* Wallet & finances — fade pour les transitions navbar */}
         <Stack.Screen name="Wallet" component={WalletScreen} options={fadeTransition as any} />
         <Stack.Screen name="Retrait" component={RetraitScreen} />
-        <Stack.Screen name="Transactions" component={TransactionsScreen} />
         <Stack.Screen name="RecuCourse" component={RecuCourseScreen} />
         <Stack.Screen name="DetailsHebdos" component={DetailsHebdosScreen} />
 
@@ -225,7 +216,6 @@ export default function Navigation() {
         <Stack.Screen name="Evaluations" component={EvaluationsScreen} />
 
         {/* Support & historique — fade pour les transitions navbar */}
-        <Stack.Screen name="Historique" component={HistoriqueScreen} options={fadeTransition as any} />
         <Stack.Screen name="DetailLivraison" component={DetailLivraisonScreen} />
         <Stack.Screen name="Aide" component={AideScreen} />
         <Stack.Screen name="Litige" component={LitigeScreen} />

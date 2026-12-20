@@ -1,31 +1,55 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, ScrollView, Dimensions, ActivityIndicator,
+  View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator,
   AppState, AppStateStatus,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useNavigation, useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { Colors, Fonts, Radii } from '../constants/theme';
 import LoadError, { unavailable } from '../components/ui/LoadError';
-import BottomNavBar from '../components/BottomNavBar';
-import MalawLogo from '../components/MalawLogo';
-import LivreurAvatar from '../components/LivreurAvatar';
+import BottomNavBar, { navBarSpace } from '../components/BottomNavBar';
+import AppHeader from '../components/AppHeader';
+import HomeHeaderActions from '../components/HomeHeaderActions';
 import { me } from '../api/auth';
 import { listAvailableDeliveries, assignDelivery, AvailableDelivery, ActiveDelivery, MAX_ACTIVE_DELIVERIES } from '../api/deliveries';
-import { getEarnings, getProfile, Earnings, CourierProfile } from '../api/couriers';
+import { getWallet } from '../api/wallet';
 import { getIgnoredIds, ignoreDelivery, pruneIgnored } from '../api/ignoredDeliveries';
 import { subscribeCourierFeed } from '../api/realtime';
 import { ApiError } from '../api/client';
 import { useCourse } from '../context/CourseContext';
 import { Alert } from '../components/AppAlert';
 import { hasLocationPermission, requestLocationPermission } from '../services/locationTracking';
-import { goHome } from '../navigation/goHome';
 
-const { width } = Dimensions.get('window');
 const fmt = (n: number) => n.toLocaleString('fr-FR');
 
 /** Cadence du repli par sondage, tant que le canal temps réel n'est pas confirmé. */
 const POLL_MS = 25_000;
+
+/** Préférence « solde masqué » (propre au compte, effacée à la déconnexion). */
+const HIDE_BALANCE_KEY = '@malaw-livreur/hideBalance';
+
+/** « Prête depuis… » : la course naît quand le restaurant la déclare prête. */
+function readySince(createdAt?: string): string | null {
+  if (!createdAt) return null;
+  const min = Math.floor((Date.now() - Date.parse(createdAt)) / 60_000);
+  if (!Number.isFinite(min)) return null;
+  if (min < 1) return "Prête à l'instant";
+  if (min < 60) return `Prête depuis ${min} min`;
+  const h = Math.floor(min / 60);
+  return `Prête depuis ${h} h ${String(min % 60).padStart(2, '0')}`;
+}
+
+/** Œil dessiné (l'app n'embarque pas de jeu d'icônes) ; barré quand masqué. */
+function EyeIcon({ hidden }: { hidden: boolean }) {
+  return (
+    <View style={eye.box}>
+      <View style={eye.lid} />
+      <View style={eye.pupil} />
+      {hidden ? <View style={eye.slash} /> : null}
+    </View>
+  );
+}
 
 export default function DashboardEnLigneScreen() {
   const navigation = useNavigation<any>();
@@ -39,28 +63,33 @@ export default function DashboardEnLigneScreen() {
     online,
     atCapacity,
     live,
-    loading: serviceLoading,
     refresh: refreshService,
     selectCourse,
     goOnline,
+    goOffline,
   } = useCourse();
   const [courierName, setCourierName] = useState('');
   const [courierId, setCourierId] = useState('');
   const [deliveries, setDeliveries] = useState<AvailableDelivery[]>([]);
-  const [earnings, setEarnings] = useState<Earnings | null>(null);
-  const [profile, setProfile] = useState<CourierProfile | null>(null);
+  // Solde disponible (retirable). `null` : inconnu — jamais affiché à 0.
+  const [balance, setBalance] = useState<number | null>(null);
+  const [hideBalance, setHideBalance] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [accepting, setAccepting] = useState(false);
+  // Course en cours d'acceptation : une seule à la fois, et c'est sa carte
+  // qui affiche l'attente.
+  const [acceptingId, setAcceptingId] = useState<string | null>(null);
+  const accepting = acceptingId != null;
   const [goingOnline, setGoingOnline] = useState(false);
+  const [goingOffline, setGoingOffline] = useState(false);
+  const switching = goingOnline || goingOffline;
 
   const load = useCallback(async () => {
     try {
-      const [user, items, earn, prof] = await Promise.all([
+      const [user, items, wallet] = await Promise.all([
         me(),
         listAvailableDeliveries(),
-        getEarnings().catch(() => null),
-        getProfile().catch(() => null),
+        getWallet().catch(() => null),
       ]);
       setCourierName(user?.name ?? user?.phone ?? '');
       setCourierId(user?.id ?? '');
@@ -68,9 +97,11 @@ export default function DashboardEnLigneScreen() {
       // et purge de la liste ignorée celles qui ne sont plus disponibles.
       const ignored = await getIgnoredIds();
       await pruneIgnored(items.map((d) => d.id));
+      // L'ordre vient du serveur (plus ancienne prête d'abord, puis la plus
+      // proche) : on ne le retouche pas ici.
       setDeliveries(items.filter((d) => !ignored.includes(d.id)));
-      setEarnings(earn);
-      setProfile(prof);
+      // Un échec du solde ne remplace pas une valeur déjà connue.
+      if (wallet) setBalance(wallet.balanceXof);
       setLoadError(null);
     } catch (e: any) {
       // Le tableau de bord reste utilisable, mais une liste vide se lirait
@@ -87,6 +118,22 @@ export default function DashboardEnLigneScreen() {
   }, [load, refreshService]);
 
   useFocusEffect(useCallback(() => { void reload(); }, [reload]));
+
+  // Choix « masquer le solde » mémorisé : un livreur qui le cache en public
+  // ne doit pas le voir réapparaître à chaque ouverture.
+  useEffect(() => {
+    AsyncStorage.getItem(HIDE_BALANCE_KEY)
+      .then((v) => setHideBalance(v === '1'))
+      .catch(() => {});
+  }, []);
+
+  const toggleBalance = () => {
+    setHideBalance((prev) => {
+      const next = !prev;
+      AsyncStorage.setItem(HIDE_BALANCE_KEY, next ? '1' : '0').catch(() => {});
+      return next;
+    });
+  };
 
   // L'alerte plein écran ne doit pas surgir pendant une livraison ni quand le
   // livreur ne peut de toute façon rien accepter. Un ref évite de réabonner
@@ -112,7 +159,9 @@ export default function DashboardEnLigneScreen() {
         navigation.navigate('AlerteCourse', {
           deliveryId: evt.deliveryId,
           orderId: evt.orderId,
-          earnings: evt.deliveryFee ?? 0,
+          // Net seulement : les frais bruts surestimaient le gain.
+          netEarnings: evt.courierEarningXof,
+          tipXof: evt.courierTipXof,
           distanceKm: evt.distanceKm,
         });
       },
@@ -143,18 +192,12 @@ export default function DashboardEnLigneScreen() {
     return () => sub.remove();
   }, [reload]);
 
-  /**
-   * Hors service, ce tableau de bord n'a plus rien à montrer : aucune course
-   * ne sera proposée. On bascule sur le tableau de bord hors ligne, qui existe
-   * pour ça et porte le bouton de remise en ligne.
-   */
-  useEffect(() => {
-    if (!isFocused || serviceLoading || online || activeDeliveries.length > 0) return;
-    goHome(navigation, 'DashboardHorsLigne');
-  }, [isFocused, serviceLoading, online, activeDeliveries.length, navigation]);
+  // Hors service, on RESTE sur cet accueil : l'en-tête passe à la couleur
+  // « inactif », la liste des courses est remplacée par un encart, et
+  // `alertGuard` (online requis) coupe les alertes de nouvelle course.
 
   const handleGoOnline = async () => {
-    if (goingOnline || online) return;
+    if (switching || online) return;
     setGoingOnline(true);
     try {
       // La position accompagne le passage en ligne : le serveur sait
@@ -181,7 +224,8 @@ export default function DashboardEnLigneScreen() {
     }
   };
 
-  const handleGoOffline = () => {
+  const handleGoOffline = async () => {
+    if (switching || !online) return;
     // Une course en cours interdit la pause : il faut la terminer ou
     // l'abandonner. On donne le moyen de le faire, au lieu de constater.
     if (activeDeliveries.length > 0) {
@@ -200,10 +244,16 @@ export default function DashboardEnLigneScreen() {
       );
       return;
     }
-    // Le passage hors ligne n'est confirmé qu'APRÈS validation de la pause :
-    // on ouvre l'écran Pause, qui appelle le contexte. Un retour en arrière
-    // sans validation ne change donc rien.
-    navigation.navigate('Pause');
+    // Passage direct hors service, sans écran intermédiaire. Le contexte
+    // prévient le serveur et arrête le suivi GPS.
+    setGoingOffline(true);
+    try {
+      await goOffline();
+    } catch (e: any) {
+      Alert.alert('Disponibilité', e?.message ?? 'Impossible de vous mettre hors ligne pour le moment.');
+    } finally {
+      setGoingOffline(false);
+    }
   };
 
   /**
@@ -224,13 +274,10 @@ export default function DashboardEnLigneScreen() {
     });
   };
 
-  const nearest = deliveries[0];
-
-  const ignoreNearest = async () => {
-    if (!nearest) return;
-    // Masque cette course localement pour ce livreur, puis passe à la suivante.
-    setDeliveries((prev) => prev.filter((d) => d.id !== nearest.id));
-    await ignoreDelivery(nearest.id).catch(() => {});
+  const ignore = async (d: AvailableDelivery) => {
+    // Masque cette course localement pour ce livreur.
+    setDeliveries((prev) => prev.filter((x) => x.id !== d.id));
+    await ignoreDelivery(d.id).catch(() => {});
   };
 
   const openDelivery = (d: ActiveDelivery) => {
@@ -271,7 +318,7 @@ export default function DashboardEnLigneScreen() {
 
   const acceptDelivery = async (delivery: AvailableDelivery) => {
     if (!courierId || accepting) return;
-    setAccepting(true);
+    setAcceptingId(delivery.id);
     try {
       await assignDelivery(delivery.id, courierId);
       selectCourse(delivery.id);
@@ -283,31 +330,54 @@ export default function DashboardEnLigneScreen() {
       Alert.alert('Course indisponible', e?.message ?? "Cette course n'est plus disponible.");
       void reload();
     } finally {
-      setAccepting(false);
+      setAcceptingId(null);
     }
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      {/* Header - green rounded bottom */}
-      <View style={styles.header}>
-        {/* Top row */}
-        <View style={styles.headerTopRow}>
-          {/* Logo */}
-          <View style={styles.logoArea}>
-            <MalawLogo size={44} />
+    <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
+      {/* En-tête commun ; sa couleur dit l'état de service d'un coup d'œil. */}
+      <AppHeader
+        tone={online ? 'default' : 'inactive'}
+        title={courierName || '…'}
+        subtitle={
+          <View style={styles.statusRow}>
+            <View style={[styles.onlineIndicator, !online && styles.offlineIndicator]} />
+            <Text style={[styles.onlineBadgeText, !online && styles.offlineBadgeText]}>
+              {online ? 'EN LIGNE' : 'HORS LIGNE'}
+            </Text>
           </View>
-
-          {/* User info */}
-          <TouchableOpacity style={styles.userInfo} onPress={() => navigation.navigate('Profil')} activeOpacity={0.8}>
-            <LivreurAvatar size={56} uri={profile?.avatarUrl} />
-            <View style={styles.userTextBlock}>
-              <Text style={styles.userName}>{courierName || '…'}</Text>
-              <View style={styles.statusRow}>
-                <View style={[styles.onlineIndicator, !online && styles.offlineIndicator]} />
-                <Text style={styles.onlineBadgeText}>{online ? 'EN LIGNE' : 'HORS LIGNE'}</Text>
-              </View>
-            </View>
+        }
+        right={<HomeHeaderActions tone={online ? 'default' : 'inactive'} />}
+      >
+        {/* Solde disponible, au-dessus de l'interrupteur. L'œil le remplace
+            par des points (en public, au feu rouge…). */}
+        <View style={styles.balanceBlock}>
+          <TouchableOpacity
+            style={styles.balanceTap}
+            onPress={() => navigation.navigate('Wallet')}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel={
+              hideBalance || balance == null
+                ? 'Solde disponible, ouvrir le portefeuille'
+                : `Solde disponible ${fmt(balance)} francs CFA, ouvrir le portefeuille`
+            }
+          >
+            <Text style={styles.balanceLabel}>Solde disponible</Text>
+            <Text style={styles.balanceValue} numberOfLines={1}>
+              {hideBalance ? '••••••' : balance == null ? '—' : fmt(balance)}
+              <Text style={styles.balanceCurrency}> FCFA</Text>
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.eyeBtn, !online && styles.eyeBtnInactive]}
+            onPress={toggleBalance}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={hideBalance ? 'Afficher le solde' : 'Masquer le solde'}
+          >
+            <EyeIcon hidden={hideBalance} />
           </TouchableOpacity>
         </View>
 
@@ -317,7 +387,9 @@ export default function DashboardEnLigneScreen() {
             <TouchableOpacity
               style={[styles.toggleBtn, online && styles.toggleBtnActive]}
               onPress={handleGoOnline}
-              disabled={goingOnline}
+              disabled={switching}
+              accessibilityRole="button"
+              accessibilityState={{ selected: online, busy: goingOnline }}
             >
               {goingOnline ? (
                 <ActivityIndicator color={Colors.greenMid} />
@@ -333,20 +405,28 @@ export default function DashboardEnLigneScreen() {
             <TouchableOpacity
               style={[styles.toggleBtn, !online && styles.toggleBtnOffline]}
               onPress={handleGoOffline}
-              disabled={goingOnline}
+              disabled={switching}
+              accessibilityRole="button"
+              accessibilityState={{ selected: !online, busy: goingOffline }}
             >
-              <View style={[styles.toggleDot, { backgroundColor: Colors.error }]} />
-              <Text style={[styles.toggleText, !online && { color: Colors.greenMid }]}>
-                INACTIF
-              </Text>
+              {goingOffline ? (
+                <ActivityIndicator color={Colors.errorLight} />
+              ) : (
+                <>
+                  <View style={[styles.toggleDot, { backgroundColor: Colors.error }]} />
+                  <Text style={[styles.toggleText, !online && styles.toggleTextOffline]}>
+                    INACTIF
+                  </Text>
+                </>
+              )}
             </TouchableOpacity>
           </View>
         </View>
-      </View>
+      </AppHeader>
 
       <ScrollView
         style={styles.scrollArea}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, navBarSpace]}
         showsVerticalScrollIndicator={false}
       >
         {/* Bloc "Courses en cours" — imposant, en haut. Gros bouton Reprendre :
@@ -380,8 +460,17 @@ export default function DashboardEnLigneScreen() {
           </View>
         ) : null}
 
-        {/* Courses disponibles — masquées quand la limite de 3 est atteinte. */}
-        {atCapacity ? (
+        {/* Hors service : aucune course n'est proposée ni signalée. On le dit
+            à la place de la liste, avec le moyen d'en sortir. */}
+        {!online ? (
+          <View style={styles.inactiveCard}>
+            <Text style={styles.inactiveTitle}>Vous êtes inactif</Text>
+            <Text style={styles.inactiveText}>
+              Aucune nouvelle course ne vous est proposée et votre position n'est plus suivie.
+              Appuyez sur ACTIF pour reprendre le service.
+            </Text>
+          </View>
+        ) : atCapacity ? (
           <View style={styles.capacityCard}>
             <Text style={styles.capacityIcon}>✅</Text>
             <Text style={styles.capacityText}>
@@ -391,13 +480,9 @@ export default function DashboardEnLigneScreen() {
         ) : (
         <View style={styles.coursesSection}>
           <View style={styles.coursesSectionHeader}>
-            <Text style={styles.coursesSectionTitle}>Courses à proximité ({deliveries.length})</Text>
-            {deliveries.length > 0 ? (
-              <TouchableOpacity onPress={() => navigation.navigate('CoursesDisponibles')}>
-                <Text style={styles.seeAllLink}>Voir tout →</Text>
-              </TouchableOpacity>
-            ) : null}
+            <Text style={styles.coursesSectionTitle}>Courses disponibles ({deliveries.length})</Text>
           </View>
+          <Text style={styles.orderHint}>Les plus anciennes prêtes d'abord, puis les plus proches.</Text>
 
           {/* État du canal, annoncé sans emphase : une liste figée sans
               avertissement fait croire qu'il n'y a plus de courses. */}
@@ -412,116 +497,89 @@ export default function DashboardEnLigneScreen() {
             <ActivityIndicator color={Colors.greenMid} style={{ marginVertical: 24 }} />
           ) : loadError ? (
             <LoadError message={loadError} onRetry={() => { setLoading(true); void reload(); }} />
-          ) : !nearest ? (
+          ) : deliveries.length === 0 ? (
             <View style={styles.emptyCourses}>
               <Text style={styles.emptyCoursesText}>Aucune course disponible pour le moment.</Text>
             </View>
           ) : (
-            /* Course card — première course disponible renvoyée par l'API,
-               triée par distance quand la position du livreur est connue. */
-            <View style={styles.courseCard}>
-              {/* Route info */}
-              <View style={styles.routeInfo}>
-                <View style={styles.routeDot} />
-                <View style={styles.routeLine} />
-                <View style={styles.routeDestDot} />
-              </View>
-              <View style={styles.routeText}>
-                <View style={styles.routeItem}>
-                  <Text style={styles.routeItemLabel}>{nearest.order.restaurant.name}</Text>
-                  <Text style={styles.routeItemSub}>{nearest.order.restaurant.address}</Text>
-                </View>
-                <View style={styles.routeItem}>
-                  <Text style={styles.routeItemLabel}>{nearest.order.customer?.firstName ?? 'Client'}</Text>
-                  <Text style={styles.routeItemSub}>{nearest.order.deliveryAddress.line}</Text>
-                </View>
-              </View>
+            /* Toutes les courses, dans l'ordre du serveur. */
+            deliveries.map((d) => {
+              const since = readySince(d.createdAt);
+              const isAccepting = acceptingId === d.id;
+              return (
+                <View key={d.id} style={styles.courseCard}>
+                  {since ? (
+                    <View style={styles.readyBadge}>
+                      <Text style={styles.readyBadgeText}>{since}</Text>
+                    </View>
+                  ) : null}
 
-              {/* Stats row */}
-              <View style={styles.courseStats}>
-                <View style={styles.courseStat}>
-                  <Text style={styles.courseStatLabel}>Distance</Text>
-                  <Text style={styles.courseStatValue}>
-                    {nearest.distanceKm != null ? `${nearest.distanceKm} km` : '—'}
-                  </Text>
-                </View>
-                <View style={styles.courseStatRight}>
-                  <Text style={styles.courseStatLabel}>Votre gain</Text>
-                  <Text style={styles.courseStatValueGold}>{nearest.courierEarningXof.toLocaleString()} FCFA</Text>
-                </View>
-              </View>
+                  <View style={styles.routeRow}>
+                    <View style={styles.routeInfo}>
+                      <View style={styles.routeDot} />
+                      <View style={styles.routeLine} />
+                      <View style={styles.routeDestDot} />
+                    </View>
+                    <View style={styles.routeText}>
+                      <View style={styles.routeItem}>
+                        <Text style={styles.routeItemLabel} numberOfLines={1}>{d.order.restaurant.name}</Text>
+                        <Text style={styles.routeItemSub} numberOfLines={1}>{d.order.restaurant.address}</Text>
+                      </View>
+                      <View style={styles.routeItem}>
+                        <Text style={styles.routeItemLabel} numberOfLines={1}>{d.order.customer?.firstName ?? 'Client'}</Text>
+                        <Text style={styles.routeItemSub} numberOfLines={2}>{d.order.deliveryAddress.line}</Text>
+                      </View>
+                    </View>
+                  </View>
 
-              {/* Action buttons */}
-              <View style={styles.courseActions}>
-                <TouchableOpacity
-                  style={styles.refuseBtn}
-                  onPress={ignoreNearest}
-                  disabled={accepting}
-                >
-                  <View style={styles.refuseDot} />
-                  <Text style={styles.refuseText}>Ignorer</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.acceptBtn, accepting && { opacity: 0.7 }]}
-                  onPress={() => acceptDelivery(nearest)}
-                  disabled={accepting}
-                >
-                  {accepting ? (
-                    <ActivityIndicator color="rgb(19,55,37)" />
-                  ) : (
-                    <>
-                      <View style={styles.acceptDot} />
-                      <Text style={styles.acceptText}>Accepter</Text>
-                    </>
-                  )}
-                </TouchableOpacity>
-              </View>
-            </View>
+                  <View style={styles.courseStats}>
+                    <View style={styles.courseStat}>
+                      <Text style={styles.courseStatLabel}>Distance</Text>
+                      <Text style={styles.courseStatValue}>
+                        {d.distanceKm != null ? `${d.distanceKm} km` : '—'}
+                      </Text>
+                    </View>
+                    <View style={styles.courseStatRight}>
+                      <Text style={styles.courseStatLabel}>Votre gain</Text>
+                      <Text style={styles.courseStatValueGold}>{fmt(d.courierEarningXof)} FCFA</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.courseActions}>
+                    <TouchableOpacity
+                      style={styles.refuseBtn}
+                      onPress={() => ignore(d)}
+                      disabled={accepting}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Ignorer la course de ${d.order.restaurant.name}`}
+                    >
+                      <View style={styles.refuseDot} />
+                      <Text style={styles.refuseText}>Ignorer</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.acceptBtn, accepting && !isAccepting && { opacity: 0.5 }]}
+                      onPress={() => acceptDelivery(d)}
+                      disabled={accepting}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Accepter la course de ${d.order.restaurant.name}, gain ${fmt(d.courierEarningXof)} francs CFA`}
+                      accessibilityState={{ disabled: accepting, busy: isAccepting }}
+                    >
+                      {isAccepting ? (
+                        <ActivityIndicator color="rgb(19,55,37)" />
+                      ) : (
+                        <>
+                          <View style={styles.acceptDot} />
+                          <Text style={styles.acceptText}>Accepter</Text>
+                        </>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              );
+            })
           )}
         </View>
         )}
-
-        {/* Bento grid — statistiques (gains + fiabilité) */}
-        <View style={styles.bentoGrid}>
-          {/* Earnings card */}
-          <TouchableOpacity style={styles.earningsCard} onPress={() => navigation.navigate('Wallet')} activeOpacity={0.85}>
-            <View style={styles.earningsCardShadow} />
-            <View style={styles.earningsHeader}>
-              <Text style={styles.earningsLabel}>Gains du jour</Text>
-              <Text style={styles.eyeIcon}>👁</Text>
-            </View>
-            <View style={styles.earningsAmount}>
-              <Text style={styles.earningsValue}>{earnings ? fmt(earnings.today.totalXof) : '—'}</Text>
-              <Text style={styles.earningsCurrency}>FCFA</Text>
-            </View>
-            <Text style={styles.earningsChange}>
-              {earnings ? `${earnings.today.count} course${earnings.today.count > 1 ? 's' : ''} aujourd'hui` : 'Gains indisponibles'}
-            </Text>
-          </TouchableOpacity>
-
-          {/* Reliability card */}
-          <TouchableOpacity style={styles.reliabilityCard} onPress={() => navigation.navigate('Evaluations')} activeOpacity={0.85}>
-            <View style={styles.reliabilityLeft}>
-              <Text style={styles.reliabilityLabel}>FIABILITÉ</Text>
-              <Text style={styles.reliabilityValue}>
-                {profile?.rating != null ? `⭐ ${profile.rating}` : 'Nouveau'}
-              </Text>
-              <Text style={styles.reliabilitySubtext}>
-                {profile ? `${profile.stats.totalDeliveries} livrée${profile.stats.totalDeliveries > 1 ? 's' : ''}` : ''}
-              </Text>
-            </View>
-            <View style={styles.reliabilityRight}>
-              {/* Circular progress — taux de complétion réel */}
-              <View style={styles.circleProgress}>
-                <View style={styles.circleOuter} />
-                <View style={styles.circleInner} />
-                <Text style={styles.circleScore}>
-                  {profile?.stats.completionRate != null ? profile.stats.completionRate : '—'}
-                </Text>
-              </View>
-            </View>
-          </TouchableOpacity>
-        </View>
       </ScrollView>
 
       <BottomNavBar active="accueil" homeScreen="DashboardEnLigne" />
@@ -534,61 +592,24 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Colors.deepBlack,
   },
-  header: {
-    backgroundColor: Colors.darkGreen,
-    borderBottomLeftRadius: 40,
-    borderBottomRightRadius: 40,
-    paddingHorizontal: 24,
-    paddingTop: 32,
-    paddingBottom: 24,
-    gap: 20,
+  inactiveCard: {
+    borderRadius: Radii.xl,
+    backgroundColor: 'rgba(101,50,41,0.35)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,180,171,0.35)',
+    padding: 20,
+    gap: 8,
   },
-  headerTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  logoArea: {
-    width: 62,
-    height: 44,
-    justifyContent: 'center',
-  },
-  logoText: {
+  inactiveTitle: {
     fontSize: 18,
-    fontWeight: '900',
-    color: Colors.cream,
-    fontFamily: 'Manrope_500Medium',
+    color: Colors.errorLight,
+    fontFamily: Fonts.manrope.bold,
   },
-  userInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  avatarBorder: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    borderWidth: 2,
-    borderColor: Colors.goldLight,
-    backgroundColor: 'rgb(15,36,24)',
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarInner: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: Colors.darkGreenTint,
-  },
-  userTextBlock: {
-    gap: 4,
-  },
-  userName: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: Colors.white,
-    fontFamily: 'Manrope_500Medium',
+  inactiveText: {
+    fontSize: 14,
+    lineHeight: 21,
+    color: Colors.muted,
+    fontFamily: Fonts.manrope.medium,
   },
   statusRow: {
     flexDirection: 'row',
@@ -609,6 +630,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: Colors.greenMid,
     fontFamily: 'Manrope_500Medium',
+  },
+  offlineBadgeText: {
+    color: Colors.errorLight,
   },
   toggleContainer: {
     alignItems: 'center',
@@ -640,7 +664,10 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.greenMid,
   },
   toggleBtnOffline: {
-    backgroundColor: 'transparent',
+    backgroundColor: Colors.errorLight,
+  },
+  toggleTextOffline: {
+    color: Colors.inactiveHeader,
   },
   toggleText: {
     fontSize: 14,
@@ -659,146 +686,7 @@ const styles = StyleSheet.create({
     paddingTop: 24,
     paddingBottom: 32,
     gap: 24,
-  },
-  bentoGrid: {
-    gap: 16,
-  },
-  earningsCard: {
-    borderRadius: Radii.xxl,
-    backgroundColor: Colors.cream,
-    padding: 24,
-    gap: 12,
-    position: 'relative',
-    overflow: 'hidden',
-  },
-  earningsCardShadow: {
-    position: 'absolute',
-    inset: 0,
-    borderRadius: Radii.xxl,
-    backgroundColor: Colors.white,
-    opacity: 0.5,
-  },
-  earningsHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  earningsLabel: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Colors.darkGreen,
-    fontFamily: 'Manrope_500Medium',
-    opacity: 0.7,
-  },
-  eyeIcon: {
-    fontSize: 16,
-    opacity: 0.5,
-  },
-  earningsAmount: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 8,
-  },
-  earningsValue: {
-    fontSize: 40,
-    fontWeight: '800',
-    color: Colors.darkGreen,
-    fontFamily: 'Manrope_500Medium',
-  },
-  earningsCurrency: {
-    fontSize: 20,
-    fontWeight: '600',
-    color: Colors.darkGreen,
-    fontFamily: 'Manrope_500Medium',
-    marginBottom: 4,
-    opacity: 0.7,
-  },
-  earningsChange: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: Colors.darkGreen,
-    fontFamily: 'Manrope_500Medium',
-    opacity: 0.6,
-  },
-  earningsProgressTrack: {
-    height: 12,
-    borderRadius: 9999,
-    backgroundColor: 'rgba(26,61,43,0.15)',
-    overflow: 'hidden',
-  },
-  earningsProgressFill: {
-    height: 12,
-    borderRadius: 9999,
-    backgroundColor: Colors.darkGreen,
-  },
-  reliabilityCard: {
-    borderRadius: Radii.xxl,
-    backgroundColor: 'rgb(25,46,34)',
-    borderWidth: 1,
-    borderColor: 'rgb(65,72,67)',
-    padding: 24,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  reliabilityLeft: {
-    gap: 4,
-  },
-  reliabilityLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.greenMid,
-    fontFamily: 'Manrope_500Medium',
-    letterSpacing: 1,
-  },
-  reliabilityValue: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: Colors.greenLight,
-    fontFamily: 'Manrope_500Medium',
-  },
-  reliabilitySubtext: {
-    fontSize: 14,
-    fontWeight: '400',
-    color: Colors.muted,
-    fontFamily: 'Manrope_500Medium',
-  },
-  reliabilityRight: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  circleProgress: {
-    width: 96,
-    height: 96,
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  circleOuter: {
-    position: 'absolute',
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    borderWidth: 8,
-    borderColor: 'rgb(10,32,20)',
-  },
-  circleInner: {
-    position: 'absolute',
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    borderWidth: 8,
-    borderColor: Colors.greenMid,
-    borderRightColor: 'transparent',
-    borderBottomColor: 'transparent',
-    transform: [{ rotate: '-45deg' }],
-  },
-  circleScore: {
-    fontSize: 24,
-    fontWeight: '900',
-    color: Colors.greenLight,
-    fontFamily: 'Manrope_500Medium',
-  },
+  },
   activeBlock: {
     backgroundColor: Colors.darkGreen,
     borderRadius: 24,
@@ -908,31 +796,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-  },
-  alerteBtn: {
-    borderRadius: 9999,
-    backgroundColor: 'rgba(244,189,97,0.15)',
-    borderWidth: 1,
-    borderColor: Colors.goldLight,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-  },
-  alerteBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.goldLight,
-    fontFamily: 'Manrope_500Medium',
-  },
+  },
   coursesSectionTitle: {
     fontSize: 20,
     fontWeight: '800',
     color: Colors.greenLight,
-    fontFamily: 'Manrope_500Medium',
-  },
-  seeAllLink: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Colors.goldLight,
     fontFamily: 'Manrope_500Medium',
   },
   emptyCourses: {
@@ -949,47 +817,19 @@ const styles = StyleSheet.create({
     color: Colors.muted,
     fontFamily: 'Manrope_500Medium',
     textAlign: 'center',
-  },
-  menuDots: {
-    flexDirection: 'row',
-    gap: 3,
-  },
-  menuDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: Colors.muted,
-  },
+  },
   courseCard: {
     borderRadius: Radii.xl,
     backgroundColor: Colors.nearBlack,
     borderWidth: 1,
-    borderColor: Colors.goldLight,
-    padding: 24,
-    gap: 16,
-    position: 'relative',
-  },
-  premiumBadge: {
-    position: 'absolute',
-    top: 16,
-    right: 16,
-    backgroundColor: Colors.goldLight,
-    borderRadius: 9999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  premiumText: {
-    fontSize: 10,
-    fontWeight: '900',
-    color: Colors.goldLight,
-    fontFamily: 'Manrope_500Medium',
-  },
+    borderColor: 'rgba(244,189,97,0.45)',
+    padding: 20,
+    gap: 14,
+  },
   routeInfo: {
-    position: 'absolute',
-    left: 24,
-    top: 64,
-    gap: 4,
     alignItems: 'center',
+    gap: 4,
+    paddingTop: 4,
   },
   routeDot: {
     width: 12,
@@ -1011,9 +851,8 @@ const styles = StyleSheet.create({
     borderColor: Colors.goldLight,
   },
   routeText: {
-    paddingLeft: 32,
-    gap: 20,
-    marginTop: 16,
+    flex: 1,
+    gap: 16,
   },
   routeItem: {
     gap: 2,
@@ -1111,5 +950,96 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     color: 'rgb(19,55,37)',
     fontFamily: 'Manrope_500Medium',
+  },
+  routeRow: {
+    flexDirection: 'row',
+    gap: 14,
+  },
+  readyBadge: {
+    alignSelf: 'flex-start',
+    borderRadius: 9999,
+    backgroundColor: 'rgba(244,189,97,0.15)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  readyBadgeText: {
+    fontSize: 12,
+    color: Colors.goldLight,
+    fontFamily: Fonts.manrope.bold,
+  },
+  orderHint: {
+    fontSize: 12,
+    color: Colors.dimText,
+    fontFamily: Fonts.manrope.medium,
+    marginTop: -8,
+  },
+  balanceBlock: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  balanceTap: {
+    flex: 1,
+    gap: 2,
+  },
+  balanceLabel: {
+    fontSize: 12,
+    color: Colors.greenMid,
+    fontFamily: Fonts.manrope.semiBold,
+    letterSpacing: 0.3,
+  },
+  balanceValue: {
+    fontSize: 30,
+    color: Colors.cream,
+    fontFamily: Fonts.manrope.extraBold,
+    letterSpacing: 0.5,
+  },
+  balanceCurrency: {
+    fontSize: 16,
+    color: Colors.greenMid,
+    fontFamily: Fonts.manrope.semiBold,
+  },
+  eyeBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: Colors.medGreen,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  eyeBtnInactive: {
+    backgroundColor: Colors.inactiveSurface,
+  },
+});
+
+const eye = StyleSheet.create({
+  box: {
+    width: 24,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lid: {
+    position: 'absolute',
+    width: 22,
+    height: 13,
+    borderRadius: 11,
+    borderWidth: 2,
+    borderColor: Colors.cream,
+  },
+  pupil: {
+    position: 'absolute',
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: Colors.cream,
+  },
+  slash: {
+    position: 'absolute',
+    width: 24,
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: Colors.cream,
+    transform: [{ rotate: '-40deg' }],
   },
 });

@@ -117,6 +117,10 @@ export type AvailableDeliveryEvent = {
   restaurantAddress?: string;
   deliveryAddress?: string;
   deliveryFee?: number;
+  /** Gain net du livreur (frais moins la commission figée). Absent d'un serveur ancien. */
+  courierEarningXof?: number;
+  /** Pourboire du client, en plus du gain. */
+  courierTipXof?: number;
   distanceKm?: number;
 };
 

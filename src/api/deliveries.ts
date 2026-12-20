@@ -6,7 +6,11 @@ import { api, isNetworkError } from './client';
  */
 
 /** Ce que touche le livreur : frais moins commission Malaw. Estimé tant que la course n'est pas livrée, 0 si annulée. */
-type CourierEarning = { courierEarningXof: number };
+type CourierEarning = {
+  courierEarningXof: number;
+  /** Pourboire laissé par le client, versé en entier au livreur. Absent d'un serveur ancien. */
+  courierTipXof?: number;
+};
 
 export type AvailableDelivery = CourierEarning & {
   id: string;
@@ -15,7 +19,10 @@ export type AvailableDelivery = CourierEarning & {
   createdAt?: string;
   order: {
     id: string;
-    total: number;
+    /** Envoyé seulement pour une commande en espèces : c'est ce que le livreur encaisse. */
+    total?: number;
+    paymentMethod?: string;
+    /** Base de la part du livreur ; le reste de la commande ne le regarde pas. */
     deliveryFee: number;
     restaurant: { name: string; latitude: number; longitude: number; address: string };
     deliveryAddress: { latitude: number; longitude: number; line: string };
@@ -35,16 +42,19 @@ export type DeliveryDetail = CourierEarning & {
   deliveredAt: string | null;
   order: {
     id: string;
-    total: number;
+    /** Envoyé seulement pour une commande en espèces : c'est ce que le livreur encaisse. */
+    total?: number;
+    paymentMethod?: string;
+    /** Base de la part du livreur ; le reste de la commande ne le regarde pas. */
     deliveryFee: number;
-    itemsTotal?: number;
     notes?: string | null;
     // Le serveur inclut le restaurant et l'adresse en entier : les
     // coordonnées servent à tracer la carte de l'alerte et du trajet.
     restaurant: { name: string; address: string; latitude: number; longitude: number };
     deliveryAddress: { line: string; latitude: number; longitude: number };
     customer: { id: string; name: string | null; phone: string } | null;
-    items: { id: string; name: string; quantity: number; unitPrice: number }[];
+    /** Sans prix : le livreur voit ce qu'il transporte, pas ce que ça coûte. */
+    items: { id: string; name: string; quantity: number }[];
   };
 };
 
@@ -93,7 +103,10 @@ export type ActiveDelivery = CourierEarning & {
   createdAt: string;
   order: {
     id: string;
-    total: number;
+    /** Envoyé seulement pour une commande en espèces : c'est ce que le livreur encaisse. */
+    total?: number;
+    paymentMethod?: string;
+    /** Base de la part du livreur ; le reste de la commande ne le regarde pas. */
     deliveryFee: number;
     restaurant: { name: string; address: string; latitude: number; longitude: number };
     deliveryAddress: { line: string; latitude: number; longitude: number };

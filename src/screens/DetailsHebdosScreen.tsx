@@ -3,12 +3,11 @@ import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect } from '@react-navigation/native';
 import { Colors, Radii } from '../constants/theme';
 import LoadError, { unavailable } from '../components/ui/LoadError';
-import BottomNavBar from '../components/BottomNavBar';
-import MalawLogo from '../components/MalawLogo';
-import LivreurAvatar from '../components/LivreurAvatar';
+import BottomNavBar, { navBarSpace } from '../components/BottomNavBar';
+import AppHeader from '../components/AppHeader';
 import { getEarnings, getMyDeliveries, Earnings, CourierDelivery } from '../api/couriers';
 
 const fmt = (n: number) => n.toLocaleString('fr-FR');
@@ -29,7 +28,6 @@ const fmtDayMonth = (d: Date) =>
   d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
 
 export default function DetailsHebdosScreen() {
-  const navigation = useNavigation<any>();
   const [earnings, setEarnings] = useState<Earnings | null>(null);
   const [deliveries, setDeliveries] = useState<CourierDelivery[]>([]);
   const [loading, setLoading] = useState(true);
@@ -84,7 +82,8 @@ export default function DetailsHebdosScreen() {
       const slot = byKey.get(date.toDateString());
       if (!slot) return;
       slot.courses += 1;
-      slot.earnings += d.courierEarningXof;
+      // Pourboires compris, comme le total renvoyé par /couriers/me/earnings.
+      slot.earnings += d.courierEarningXof + (d.courierTipXof ?? 0);
     });
     return slots;
   }, [delivered, weekStart, weekEnd]);
@@ -116,17 +115,12 @@ export default function DetailsHebdosScreen() {
   const rangeLabel = `${fmtDayMonth(weekStart)} — ${fmtDayMonth(new Date(weekEnd.getTime() - 86400000))}`;
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.topBar}>
-        <View style={styles.topBarLeft}>
-          <MalawLogo size={40} />
-        </View>
-        <LivreurAvatar size={40} />
-      </View>
+    <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
+      <AppHeader back title="Gains de la semaine" />
 
       <ScrollView
         style={styles.scrollArea}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, navBarSpace]}
         showsVerticalScrollIndicator={false}
       >
         {/* Navigation entre semaines */}

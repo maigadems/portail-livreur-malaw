@@ -25,6 +25,9 @@ export const Colors = {
   forestGreen: '#1A3D2B',
   darkGreenTint: '#243C2C',
   medGreen: '#2B4E3B',
+  /** Fond de l'en-tête d'accueil quand le livreur est inactif (hors service). */
+  inactiveHeader: '#4A2320',
+  inactiveSurface: '#653229',
   whatsapp: '#25D366',
 } as const;
 

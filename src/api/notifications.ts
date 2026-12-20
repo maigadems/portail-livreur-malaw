@@ -40,11 +40,25 @@ export type AppNotification = {
 export type NotificationFilter = 'all' | 'courses' | 'paiements' | 'infos';
 
 const FILTER_TYPES: Record<Exclude<NotificationFilter, 'all'>, string[]> = {
-  courses: ['order_status', 'courier_delivery_available', 'courier_delivery_cancelled'],
-  paiements: ['payout_paid', 'payout_rejected'],
+  // Types bruts du serveur et familles normalisées par l'écran (canonicalType).
+  courses: [
+    'order_status',
+    'courier_delivery_available',
+    'courier_delivery_cancelled',
+    'delivery_available',
+    'delivery_cancelled',
+  ],
+  paiements: [
+    'payout_paid',
+    'payout_rejected',
+    'payout_processed',
+    'courier_refund_charged',
+    'refund_charged',
+  ],
   infos: [
     'courier_kyc_approved',
     'courier_kyc_rejected',
+    'kyc_decision',
     'dispute_resolved',
     'review_received',
     'system',
@@ -89,4 +103,9 @@ export function markAllRead() {
 
 export function removeNotification(id: string) {
   return api(`/notifications/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+/** Efface tout l'historique du fil (côté serveur : sur tous les appareils). */
+export function clearNotifications() {
+  return api('/notifications', { method: 'DELETE' });
 }

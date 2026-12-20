@@ -52,7 +52,7 @@ beforeEach(async () => {
 });
 
 describe('sans serveur', () => {
-  it('Connexion : propose de continuer vers le tableau de bord hors ligne', async () => {
+  it('Connexion : propose de continuer vers l’accueil', async () => {
     serverDown();
     const screen = await render(<ConnexionScreen />);
 
@@ -61,7 +61,7 @@ describe('sans serveur', () => {
     await fireEvent.press(screen.getByText(/Continuer/));
 
     await fireEvent.press(await screen.findByText('Continuer sans connexion', {}, { timeout: 8000 }));
-    expect(mockNavigation.reset).toHaveBeenCalledWith({ index: 0, routes: [{ name: 'DashboardHorsLigne' }] });
+    expect(mockNavigation.reset).toHaveBeenCalledWith({ index: 0, routes: [{ name: 'DashboardEnLigne' }] });
   }, 20000);
 
   it('Connexion : un numéro inconnu ne propose pas de contourner la connexion', async () => {

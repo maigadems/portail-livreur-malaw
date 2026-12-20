@@ -4,11 +4,11 @@ import {
   RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
 
 import { Colors, Radii } from '../constants/theme';
 import LoadError, { unavailable } from '../components/ui/LoadError';
-import BottomNavBar from '../components/BottomNavBar';
+import BottomNavBar, { navBarSpace } from '../components/BottomNavBar';
+import AppHeader from '../components/AppHeader';
 import { Alert } from '../components/AppAlert';
 import {
   listMyReviews, getReviewsSummary, CourierReview, ReviewsSummary,
@@ -34,7 +34,6 @@ function matchesFilter(review: CourierReview, filter: RatingFilter): boolean {
 }
 
 export default function EvaluationsScreen() {
-  const navigation = useNavigation<any>();
   const [filter, setFilter] = useState<RatingFilter>('Tous');
   const [summary, setSummary] = useState<ReviewsSummary | null>(null);
   const [reviews, setReviews] = useState<CourierReview[]>([]);
@@ -122,17 +121,11 @@ export default function EvaluationsScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn} hitSlop={8} accessibilityRole="button" accessibilityLabel="Retour">
-          <Text style={styles.backArrow}>←</Text>
-        </TouchableOpacity>
-        <Text style={styles.topBarTitle}>Mes évaluations</Text>
-        <View style={{ width: 40 }} />
-      </View>
+    <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
+      <AppHeader back title="Mes évaluations" />
 
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, navBarSpace]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.goldLight} />

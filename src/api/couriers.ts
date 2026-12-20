@@ -20,6 +20,8 @@ export type CourierDelivery = {
   status: string;
   /** Gain réel (montant crédité) si livrée, estimé sinon, 0 si annulée. */
   courierEarningXof: number;
+  /** Pourboire du client, versé en entier. Absent d'un serveur ancien. */
+  courierTipXof?: number;
   createdAt: string;
   deliveredAt: string | null;
   order: {

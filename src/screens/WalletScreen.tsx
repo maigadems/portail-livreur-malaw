@@ -1,31 +1,44 @@
 import React, { useCallback, useState } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity,
-  ScrollView, Dimensions, ActivityIndicator, Modal, RefreshControl,
+  ScrollView, ActivityIndicator, Modal, RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
-import { Colors, Radii } from '../constants/theme';
+import { Colors, Fonts, Radii } from '../constants/theme';
 import LoadError, { unavailable } from '../components/ui/LoadError';
-import BottomNavBar from '../components/BottomNavBar';
+import BottomNavBar, { navBarSpace } from '../components/BottomNavBar';
+import AppHeader from '../components/AppHeader';
+import HomeHeaderActions from '../components/HomeHeaderActions';
 import { Alert } from '../components/AppAlert';
-import { getEarnings, Earnings } from '../api/couriers';
+import { getActiveDeliveries, ActiveDelivery } from '../api/deliveries';
 import {
   getWallet, listEntries, listPayouts,
   Wallet, LedgerEntry, LedgerEntryType, Payout,
   PAYOUT_STATUS_LABELS, PAYOUT_METHOD_LABELS, isSettled,
 } from '../api/wallet';
 
-const { width } = Dimensions.get('window');
+/**
+ * Page « Gains » : le relevé du portefeuille, directement.
+ *
+ * En tête, le solde disponible avec ce qui le compose (entrées − sorties,
+ * cumulés par le serveur sur tout l'historique). Dessous, chaque mouvement :
+ * les courses livrées en entrées, les retraits en sorties. Toucher une
+ * course ouvre son détail — c'est ce qui remplace l'ancienne page
+ * « Livraisons ».
+ */
 
-const fmt = (n: number) => n.toLocaleString('fr-FR');
+const PAGE_SIZE = 25;
 
-const fmtDate = (iso: string) =>
-  new Date(iso).toLocaleDateString('fr-FR', {
-    day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit',
-  });
+type TxFilter = 'Tout' | 'Gains' | 'Retraits';
+const FILTERS: TxFilter[] = ['Tout', 'Gains', 'Retraits'];
 
-/** Pictogramme par nature d'écriture, pour distinguer gain, reversement et retrait. */
+/** Natures d'écriture derrière chaque filtre. */
+const FILTER_TYPES: Record<Exclude<TxFilter, 'Tout'>, LedgerEntryType[]> = {
+  Gains: ['DELIVERY_EARNING', 'TIP', 'ORDER_SALE'],
+  Retraits: ['WITHDRAWAL', 'WITHDRAWAL_REVERSAL'],
+};
+
 const ENTRY_ICONS: Record<LedgerEntryType, string> = {
   DELIVERY_EARNING: '🏍️',
   ORDER_SALE: '🧾',
@@ -34,42 +47,68 @@ const ENTRY_ICONS: Record<LedgerEntryType, string> = {
   WITHDRAWAL: '💳',
   WITHDRAWAL_REVERSAL: '↩️',
   ADJUSTMENT: '⚖️',
+  CUSTOMER_REFUND: '↩️',
+  TIP: '💝',
+  PAYMENT_FEE: '🏷️',
 };
+
+/** Une baisse de solde inexpliquée inquiète : on dit d'où vient chaque débit. */
+const ENTRY_NOTES: Partial<Record<LedgerEntryType, string>> = {
+  DELIVERY_EARNING: 'Gain de la course · voir le détail',
+  CASH_COLLECTED: 'Espèces encaissées pour Malaw — à reverser',
+  PLATFORM_COMMISSION: 'Commission de la plateforme',
+  WITHDRAWAL: 'Retrait demandé',
+  WITHDRAWAL_REVERSAL: 'Retrait annulé ou refusé, montant restitué',
+  ADJUSTMENT: 'Régularisation',
+  TIP: 'Pourboire du client, versé en entier',
+  // Débit possible depuis la phase 2.4 : remboursement imputé au livreur par
+  // la DAF, déduit du prochain versement (le solde peut devenir négatif).
+  CUSTOMER_REFUND: 'Remboursement client retenu — déduit du prochain versement',
+};
+
+const fmt = (n: number) => n.toLocaleString('fr-FR');
+
+const fmtDate = (iso: string) =>
+  new Date(iso).toLocaleDateString('fr-FR', {
+    day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit',
+  });
 
 export default function WalletScreen() {
   const navigation = useNavigation<any>();
   const [wallet, setWallet] = useState<Wallet | null>(null);
-  const [earnings, setEarnings] = useState<Earnings | null>(null);
-  const [recent, setRecent] = useState<LedgerEntry[]>([]);
+  const [entries, setEntries] = useState<LedgerEntry[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  // Courses acceptées mais pas encore livrées : leur gain sera crédité à la
+  // remise du repas.
+  const [upcoming, setUpcoming] = useState<ActiveDelivery[]>([]);
+  const [activeFilter, setActiveFilter] = useState<TxFilter>('Tout');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
 
-  // Historique des demandes de retrait : chargé à la demande, dans une modale,
-  // faute de route dédiée dans la navigation.
+  // Suivi des demandes de retrait (statut, référence, motif de refus).
   const [payoutsOpen, setPayoutsOpen] = useState(false);
   const [payouts, setPayouts] = useState<Payout[] | null>(null);
   const [payoutsLoading, setPayoutsLoading] = useState(false);
 
   const load = useCallback(async (isActive: () => boolean) => {
-    // Le portefeuille fait foi pour le solde ; les gains du jour et de la
-    // semaine restent l'indicateur d'activité, ils ne s'additionnent pas.
-    const [w, e, entries] = await Promise.all([
+    const [w, page, active] = await Promise.all([
       getWallet(),
-      getEarnings().catch(() => null),
-      listEntries({ limit: 5 }),
+      listEntries({ limit: PAGE_SIZE }),
+      getActiveDeliveries().catch(() => [] as ActiveDelivery[]),
     ]);
     if (!isActive()) return;
     setWallet(w);
-    setEarnings(e);
-    setRecent(entries.items);
+    setEntries(page.items);
+    setCursor(page.nextCursor);
+    setUpcoming(Array.isArray(active) ? active : []);
   }, []);
 
   useFocusEffect(useCallback(() => {
     let active = true;
-    const isActive = () => active;
-    load(isActive)
+    load(() => active)
       .then(() => { if (active) setLoadError(null); })
       .catch((e: any) => { if (active) setLoadError(unavailable(e)); })
       .finally(() => { if (active) setLoading(false); });
@@ -84,6 +123,20 @@ export default function WalletScreen() {
       .finally(() => setRefreshing(false));
   }, [load]);
 
+  const loadMore = useCallback(() => {
+    if (!cursor || loadingMore) return;
+    setLoadingMore(true);
+    listEntries({ limit: PAGE_SIZE, cursor })
+      .then((res) => {
+        setEntries((prev) => [...prev, ...res.items]);
+        setCursor(res.nextCursor);
+      })
+      .catch((e: any) => {
+        Alert.alert('Chargement interrompu', e?.message ?? 'Réessayez dans un instant.');
+      })
+      .finally(() => setLoadingMore(false));
+  }, [cursor, loadingMore]);
+
   const openPayouts = useCallback(() => {
     setPayoutsOpen(true);
     setPayoutsLoading(true);
@@ -96,25 +149,32 @@ export default function WalletScreen() {
       .finally(() => setPayoutsLoading(false));
   }, []);
 
-  const balance = wallet?.balanceXof ?? 0;
+  const filtered = activeFilter === 'Tout'
+    ? entries
+    : entries.filter((e) => FILTER_TYPES[activeFilter].includes(e.type));
+  const hasCash = filtered.some((e) => e.type === 'CASH_COLLECTED');
+
+  const known = !loading && !!wallet;
+  const hasTotals = known && wallet!.totalInXof != null && wallet!.totalOutXof != null;
   const pending = wallet?.pendingXof ?? 0;
   const pendingCount = wallet?.pendingPayoutCount ?? 0;
-  const lifetime = wallet?.lifetimeEarnedXof ?? 0;
-  const weekTotal = earnings?.week.totalXof ?? 0;
-  const todayTotal = earnings?.today.totalXof ?? 0;
+  const upcomingXof = upcoming.reduce((t, d) => t + (d.courierEarningXof ?? 0), 0);
+
+  const openEntry = (entry: LedgerEntry) => {
+    if (entry.type === 'DELIVERY_EARNING' && entry.deliveryId) {
+      navigation.navigate('DetailLivraison', { deliveryId: entry.deliveryId });
+    } else if (entry.type === 'WITHDRAWAL' || entry.type === 'WITHDRAWAL_REVERSAL') {
+      openPayouts();
+    }
+  };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.topBar}>
-        <Text style={styles.topBarTitle}>Mon Wallet</Text>
-        <TouchableOpacity onPress={() => navigation.navigate('Transactions')}>
-          <Text style={styles.historyLink}>Tout voir</Text>
-        </TouchableOpacity>
-      </View>
+    <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
+      <AppHeader title="Mes gains" right={<HomeHeaderActions />} />
 
       <ScrollView
         style={styles.scrollArea}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, navBarSpace]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.goldLight} />
@@ -124,146 +184,184 @@ export default function WalletScreen() {
           <LoadError
             message={loadError}
             onRetry={() => { setLoading(true); setReloadKey((k) => k + 1); }}
-            style={{ marginBottom: 16 }}
           />
         ) : null}
 
-        {/* Solde du portefeuille serveur : jamais de 0 FCFA tant qu'il n'est
-            pas connu, ce serait une fausse information. */}
+        {/* Solde disponible = entrées − sorties. Jamais de 0 tant qu'il n'est
+            pas connu : ce serait une fausse information. */}
         <View style={styles.balanceCard}>
-          <View style={styles.balanceCardDecor} />
-          <View style={styles.balanceCardDecor2} />
           <Text style={styles.balanceLabel}>SOLDE DISPONIBLE</Text>
-          <Text style={styles.balanceValue}>{loading || !wallet ? '—' : fmt(balance)}</Text>
+          <Text style={styles.balanceValue}>{known ? fmt(wallet!.balanceXof) : '—'}</Text>
           <Text style={styles.balanceCurrency}>FCFA</Text>
 
-          {earnings && (
-            <View style={styles.balanceRow}>
-              <View style={styles.balanceStat}>
-                <Text style={styles.balanceStatLabel}>Gagné aujourd'hui</Text>
-                <Text style={styles.balanceStatValue}>+{fmt(todayTotal)} FCFA</Text>
+          {hasTotals ? (
+            <View style={styles.flowRow}>
+              <View style={styles.flowCell}>
+                <Text style={styles.flowLabel}>Entrées</Text>
+                <Text style={styles.flowIn}>+{fmt(wallet!.totalInXof!)}</Text>
               </View>
-              <View style={styles.balanceStatDivider} />
-              <View style={styles.balanceStat}>
-                <Text style={styles.balanceStatLabel}>Gagné cette semaine</Text>
-                <Text style={styles.balanceStatValue}>+{fmt(weekTotal)} FCFA</Text>
+              <Text style={styles.flowOp}>−</Text>
+              <View style={styles.flowCell}>
+                <Text style={styles.flowLabel}>Sorties</Text>
+                <Text style={styles.flowOut}>{fmt(wallet!.totalOutXof!)}</Text>
               </View>
             </View>
-          )}
+          ) : null}
 
-          <View style={styles.paymentMethodBadge}>
-            <Text style={styles.paymentMethodIcon}>💰</Text>
-            <Text style={styles.paymentMethodText}>
-              {loading ? 'Chargement…' : !wallet ? 'Montant indisponible' : `${fmt(lifetime)} FCFA gagnés depuis le début`}
-            </Text>
-          </View>
+          <TouchableOpacity
+            style={styles.withdrawBtn}
+            onPress={() => navigation.navigate('Retrait')}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+          >
+            <Text style={styles.withdrawBtnText}>Demander un retrait</Text>
+          </TouchableOpacity>
         </View>
 
-        {/* Ce qui est immobilisé par une demande en cours : ce n'est ni
-            disponible, ni encore versé. */}
+        {/* Immobilisé par une demande en cours : ni disponible, ni versé. */}
         {pendingCount > 0 && (
-          <TouchableOpacity style={styles.pendingCard} onPress={openPayouts} activeOpacity={0.85}>
-            <View style={styles.pendingLeft}>
-              <Text style={styles.pendingIcon}>⏳</Text>
-              <View style={styles.pendingText}>
-                <Text style={styles.pendingLabel}>En cours de versement</Text>
-                <Text style={styles.pendingSub}>
-                  {pendingCount} demande{pendingCount > 1 ? 's' : ''} en attente de traitement
-                </Text>
-              </View>
+          <TouchableOpacity style={styles.infoCard} onPress={openPayouts} activeOpacity={0.85}>
+            <Text style={styles.infoIcon}>⏳</Text>
+            <View style={styles.infoText}>
+              <Text style={styles.infoLabel}>En cours de versement</Text>
+              <Text style={styles.infoSub}>
+                {pendingCount} demande{pendingCount > 1 ? 's' : ''} · voir le suivi
+              </Text>
             </View>
-            <View style={styles.pendingAmount}>
-              <Text style={styles.pendingAmountValue}>{fmt(pending)}</Text>
-              <Text style={styles.pendingAmountCurrency}>FCFA</Text>
-            </View>
+            <Text style={styles.infoAmount}>{fmt(pending)} FCFA</Text>
           </TouchableOpacity>
         )}
 
-        <View style={styles.actionsGrid}>
-          <TouchableOpacity
-            style={styles.actionCard}
-            onPress={() => navigation.navigate('Retrait')}
-            activeOpacity={0.85}
-          >
-            <View style={[styles.actionIconBg, { backgroundColor: Colors.goldLight }]}>
-              <Text style={styles.actionIcon}>💸</Text>
+        {known && wallet!.batchesEnabled && wallet!.nextBatchAt && (
+          <View style={styles.infoCard}>
+            <Text style={styles.infoIcon}>📅</Text>
+            <View style={styles.infoText}>
+              <Text style={styles.infoLabel}>Prochain versement automatique</Text>
+              <Text style={styles.infoSub}>
+                Le{' '}
+                {new Date(wallet!.nextBatchAt).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}
+                {' '}· besoin avant ? Instant Pay ({wallet!.instantPayFeePct ?? 3} %)
+              </Text>
             </View>
-            <Text style={styles.actionLabel}>Demander un retrait</Text>
-            <Text style={styles.actionSub}>Wave / Orange Money</Text>
-          </TouchableOpacity>
+          </View>
+        )}
 
-          <TouchableOpacity style={styles.actionCard} onPress={openPayouts} activeOpacity={0.85}>
-            <View style={[styles.actionIconBg, { backgroundColor: 'rgba(244,189,97,0.12)' }]}>
-              <Text style={styles.actionIcon}>📥</Text>
+        {/* Courses en cours : gain connu, crédité à la livraison. */}
+        {upcoming.length > 0 && (
+          <View style={[styles.infoCard, styles.upcomingCard]}>
+            <Text style={styles.infoIcon}>🏍️</Text>
+            <View style={styles.infoText}>
+              <Text style={[styles.infoLabel, { color: Colors.greenLight }]}>À créditer à la livraison</Text>
+              <Text style={styles.infoSub}>
+                {upcoming.length} course{upcoming.length > 1 ? 's' : ''} en cours
+              </Text>
             </View>
-            <Text style={styles.actionLabel}>Mes retraits</Text>
-            <Text style={styles.actionSub}>Suivi des demandes</Text>
-          </TouchableOpacity>
+            <Text style={[styles.infoAmount, { color: Colors.greenLight }]}>+{fmt(upcomingXof)} FCFA</Text>
+          </View>
+        )}
 
-          <TouchableOpacity
-            style={styles.actionCard}
-            onPress={() => navigation.navigate('Transactions')}
-            activeOpacity={0.85}
-          >
-            <View style={[styles.actionIconBg, { backgroundColor: 'rgba(169,208,182,0.2)' }]}>
-              <Text style={styles.actionIcon}>📊</Text>
-            </View>
-            <Text style={styles.actionLabel}>Relevé</Text>
-            <Text style={styles.actionSub}>Toutes les écritures</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.actionCard}
-            onPress={() => navigation.navigate('DetailsHebdos')}
-            activeOpacity={0.85}
-          >
-            <View style={[styles.actionIconBg, { backgroundColor: 'rgba(255,180,171,0.12)' }]}>
-              <Text style={styles.actionIcon}>📅</Text>
-            </View>
-            <Text style={styles.actionLabel}>Gains hebdos</Text>
-            <Text style={styles.actionSub}>Semaine par semaine</Text>
+        <View style={styles.listHeader}>
+          <Text style={styles.listTitle}>RELEVÉ</Text>
+          <TouchableOpacity onPress={() => navigation.navigate('DetailsHebdos')} hitSlop={8}>
+            <Text style={styles.listLink}>Par semaine →</Text>
           </TouchableOpacity>
         </View>
 
-        {/* Dernières écritures du relevé */}
-        <View style={styles.recentSection}>
-          <View style={styles.recentHeader}>
-            <Text style={styles.recentTitle}>DERNIÈRES ÉCRITURES</Text>
-            <TouchableOpacity onPress={() => navigation.navigate('Transactions')}>
-              <Text style={styles.recentSeeAll}>Voir tout →</Text>
+        <View style={styles.filterRow}>
+          {FILTERS.map((f) => (
+            <TouchableOpacity
+              key={f}
+              style={[styles.filterPill, activeFilter === f && styles.filterPillActive]}
+              onPress={() => setActiveFilter(f)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: activeFilter === f }}
+            >
+              <Text style={[styles.filterPillText, activeFilter === f && styles.filterPillTextActive]}>
+                {f}
+              </Text>
             </TouchableOpacity>
+          ))}
+        </View>
+
+        {hasCash && (
+          <View style={styles.noticeCard}>
+            <Text style={styles.noticeIcon}>💵</Text>
+            <Text style={styles.noticeText}>
+              Les espèces encaissées auprès des clients appartiennent à Malaw : elles sont
+              retirées de votre solde jusqu'à ce que vous les reversiez.
+            </Text>
           </View>
+        )}
+
+        {loadError ? null : loading ? (
+          <ActivityIndicator color={Colors.goldLight} style={{ marginVertical: 32 }} />
+        ) : filtered.length === 0 ? (
+          <View style={styles.emptyState}>
+            <Text style={styles.emptyEmoji}>📭</Text>
+            <Text style={styles.emptyText}>
+              {activeFilter === 'Retraits'
+                ? 'Aucun retrait pour le moment.'
+                : activeFilter === 'Gains'
+                  ? 'Vos courses livrées apparaîtront ici.'
+                  : 'Aucun mouvement sur votre portefeuille.'}
+            </Text>
+          </View>
+        ) : (
           <View style={styles.txList}>
-            {loading ? (
-              <ActivityIndicator color={Colors.goldLight} style={{ paddingVertical: 20 }} />
-            ) : loadError ? null : recent.length === 0 ? (
-              <Text style={styles.emptyText}>Aucun mouvement sur votre portefeuille.</Text>
-            ) : (
-              recent.map((entry) => (
-                <View key={entry.id} style={styles.txItem}>
+            {filtered.map((entry) => {
+              const credit = entry.amountXof >= 0;
+              const note = ENTRY_NOTES[entry.type];
+              const tappable =
+                (entry.type === 'DELIVERY_EARNING' && !!entry.deliveryId) ||
+                entry.type === 'WITHDRAWAL' ||
+                entry.type === 'WITHDRAWAL_REVERSAL';
+              return (
+                <TouchableOpacity
+                  key={entry.id}
+                  style={styles.txItem}
+                  onPress={() => openEntry(entry)}
+                  disabled={!tappable}
+                  activeOpacity={0.85}
+                  accessibilityRole={tappable ? 'button' : undefined}
+                >
                   <View style={styles.txIconBg}>
                     <Text style={styles.txIcon}>{ENTRY_ICONS[entry.type] ?? '•'}</Text>
                   </View>
                   <View style={styles.txInfo}>
-                    <Text style={styles.txLabel} numberOfLines={1}>{entry.label}</Text>
+                    <Text style={styles.txLabel} numberOfLines={2}>{entry.label}</Text>
+                    {!!note && <Text style={styles.txSub}>{note}</Text>}
                     <Text style={styles.txDate}>{fmtDate(entry.createdAt)}</Text>
                   </View>
-                  <Text
-                    style={[
-                      styles.txAmount,
-                      { color: entry.amountXof >= 0 ? Colors.successDark : Colors.errorLight },
-                    ]}
-                  >
-                    {entry.amountXof >= 0 ? '+' : '−'}{fmt(Math.abs(entry.amountXof))} FCFA
-                  </Text>
-                </View>
-              ))
-            )}
+                  <View style={styles.txRight}>
+                    <Text style={[styles.txAmount, { color: credit ? Colors.successDark : Colors.errorLight }]}>
+                      {credit ? '+' : '−'}{fmt(Math.abs(entry.amountXof))}
+                    </Text>
+                    <Text style={styles.txCurrency}>FCFA</Text>
+                    <Text style={styles.txBalance}>Solde {fmt(entry.balanceAfterXof)}</Text>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
           </View>
-        </View>
+        )}
+
+        {!loading && !loadError && cursor && (
+          <TouchableOpacity
+            style={styles.moreBtn}
+            onPress={loadMore}
+            disabled={loadingMore}
+            activeOpacity={0.85}
+          >
+            {loadingMore ? (
+              <ActivityIndicator color={Colors.goldLight} size="small" />
+            ) : (
+              <Text style={styles.moreBtnText}>Charger plus</Text>
+            )}
+          </TouchableOpacity>
+        )}
       </ScrollView>
 
-      {/* Historique des demandes de retrait */}
+      {/* Suivi des demandes de retrait */}
       <Modal
         visible={payoutsOpen}
         transparent
@@ -274,7 +372,12 @@ export default function WalletScreen() {
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Mes demandes de retrait</Text>
-              <TouchableOpacity onPress={() => setPayoutsOpen(false)} style={styles.modalClose}>
+              <TouchableOpacity
+                onPress={() => setPayoutsOpen(false)}
+                style={styles.modalClose}
+                accessibilityRole="button"
+                accessibilityLabel="Fermer"
+              >
                 <Text style={styles.modalCloseText}>✕</Text>
               </TouchableOpacity>
             </View>
@@ -312,12 +415,8 @@ export default function WalletScreen() {
                           Frais {fmt(p.feeXof)} FCFA · net {fmt(p.netXof)} FCFA
                         </Text>
                       )}
-                      {!!p.reference && (
-                        <Text style={styles.payoutMeta}>Référence {p.reference}</Text>
-                      )}
-                      {!!p.rejectionReason && (
-                        <Text style={styles.payoutReason}>{p.rejectionReason}</Text>
-                      )}
+                      {!!p.reference && <Text style={styles.payoutMeta}>Référence {p.reference}</Text>}
+                      {!!p.rejectionReason && <Text style={styles.payoutReason}>{p.rejectionReason}</Text>}
                     </View>
                   ))}
                 </View>
@@ -327,232 +426,179 @@ export default function WalletScreen() {
         </View>
       </Modal>
 
-      <BottomNavBar active="gains" homeScreen="DashboardEnLigne" />
+      <BottomNavBar active="gains" />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.deepBlack },
-  topBar: {
-    height: 72,
-    backgroundColor: Colors.nearBlack,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 24,
-  },
-  topBarTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: Colors.cream,
-    fontFamily: 'Manrope_500Medium',
-  },
-  historyLink: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Colors.goldLight,
-    fontFamily: 'Manrope_500Medium',
-  },
   scrollArea: { flex: 1 },
   scrollContent: {
-    paddingHorizontal: 24,
+    paddingHorizontal: 20,
     paddingTop: 20,
-    paddingBottom: 32,
-    gap: 20,
+    gap: 16,
   },
   balanceCard: {
     borderRadius: Radii.xxl,
     backgroundColor: Colors.darkGreen,
-    padding: 28,
-    gap: 6,
-    overflow: 'hidden',
-    position: 'relative',
+    padding: 24,
+    gap: 4,
     alignItems: 'center',
-  },
-  balanceCardDecor: {
-    position: 'absolute',
-    width: 200,
-    height: 200,
-    borderRadius: 100,
-    backgroundColor: Colors.goldLight,
-    opacity: 0.05,
-    top: -60,
-    right: -40,
-  },
-  balanceCardDecor2: {
-    position: 'absolute',
-    width: 150,
-    height: 150,
-    borderRadius: 75,
-    backgroundColor: Colors.greenMid,
-    opacity: 0.06,
-    bottom: -40,
-    left: -20,
   },
   balanceLabel: {
     fontSize: 11,
-    fontWeight: '700',
     color: Colors.greenMid,
-    fontFamily: 'Manrope_500Medium',
+    fontFamily: Fonts.manrope.bold,
     letterSpacing: 1.5,
   },
   balanceValue: {
-    fontSize: 52,
-    fontWeight: '900',
+    fontSize: 46,
+    lineHeight: 54,
     color: Colors.cream,
-    fontFamily: 'Manrope_500Medium',
-    lineHeight: 60,
+    fontFamily: Fonts.manrope.extraBold,
   },
   balanceCurrency: {
-    fontSize: 18,
-    fontWeight: '600',
+    fontSize: 16,
     color: Colors.greenMid,
-    fontFamily: 'Manrope_500Medium',
+    fontFamily: Fonts.manrope.semiBold,
     marginTop: -4,
   },
-  balanceRow: {
+  flowRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 20,
+    justifyContent: 'center',
+    gap: 16,
     marginTop: 12,
-    paddingTop: 16,
+    paddingTop: 14,
     borderTopWidth: 1,
     borderTopColor: 'rgba(255,255,255,0.1)',
-    width: '100%',
-    justifyContent: 'center',
+    alignSelf: 'stretch',
   },
-  balanceStat: { alignItems: 'center', gap: 2 },
-  balanceStatLabel: {
-    fontSize: 11,
-    fontWeight: '500',
+  flowCell: { alignItems: 'center', gap: 2, flex: 1 },
+  flowLabel: {
+    fontSize: 12,
     color: Colors.muted,
-    fontFamily: 'Manrope_500Medium',
+    fontFamily: Fonts.manrope.medium,
   },
-  balanceStatValue: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: Colors.greenLight,
-    fontFamily: 'Manrope_500Medium',
+  flowIn: {
+    fontSize: 17,
+    color: Colors.successDark,
+    fontFamily: Fonts.manrope.extraBold,
   },
-  balanceStatDivider: { width: 1, height: 28, backgroundColor: 'rgba(255,255,255,0.1)' },
-  paymentMethodBadge: {
+  flowOut: {
+    fontSize: 17,
+    color: Colors.errorLight,
+    fontFamily: Fonts.manrope.extraBold,
+  },
+  flowOp: {
+    fontSize: 20,
+    color: Colors.muted,
+    fontFamily: Fonts.manrope.bold,
+  },
+  withdrawBtn: {
+    alignSelf: 'stretch',
+    height: 50,
+    borderRadius: Radii.md,
+    backgroundColor: Colors.goldLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 16,
+  },
+  withdrawBtnText: {
+    fontSize: 15,
+    color: '#13351F',
+    fontFamily: Fonts.manrope.bold,
+  },
+  infoCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    marginTop: 12,
-    backgroundColor: 'rgba(255,255,255,0.06)',
-    borderRadius: 9999,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-  },
-  paymentMethodIcon: { fontSize: 14 },
-  paymentMethodText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: Colors.cream,
-    fontFamily: 'Manrope_500Medium',
-  },
-  pendingCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 12,
     borderRadius: Radii.md,
     backgroundColor: 'rgba(244,189,97,0.08)',
     borderWidth: 1,
     borderColor: 'rgba(244,189,97,0.2)',
-    padding: 16,
+    padding: 14,
   },
-  pendingLeft: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 },
-  pendingIcon: { fontSize: 24 },
-  pendingText: { gap: 2, flex: 1 },
-  pendingLabel: {
+  upcomingCard: { backgroundColor: 'rgba(169,208,182,0.08)', borderColor: 'rgba(169,208,182,0.25)' },
+  infoIcon: { fontSize: 22 },
+  infoText: { flex: 1, gap: 2 },
+  infoLabel: {
     fontSize: 14,
-    fontWeight: '700',
     color: Colors.goldLight,
-    fontFamily: 'Manrope_500Medium',
+    fontFamily: Fonts.manrope.bold,
   },
-  pendingSub: {
+  infoSub: {
     fontSize: 12,
-    fontWeight: '400',
     color: Colors.muted,
-    fontFamily: 'Manrope_500Medium',
+    fontFamily: Fonts.manrope.medium,
   },
-  pendingAmount: { alignItems: 'flex-end' },
-  pendingAmountValue: {
-    fontSize: 20,
-    fontWeight: '900',
+  infoAmount: {
+    fontSize: 15,
     color: Colors.goldLight,
-    fontFamily: 'Manrope_500Medium',
+    fontFamily: Fonts.manrope.extraBold,
   },
-  pendingAmountCurrency: {
-    fontSize: 12,
-    color: Colors.goldLight,
-    fontFamily: 'Manrope_500Medium',
-    opacity: 0.7,
-  },
-  actionsGrid: {
+  listHeader: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 4,
   },
-  actionCard: {
-    width: (width - 48 - 12) / 2,
-    borderRadius: Radii.xl,
+  listTitle: {
+    fontSize: 11,
+    color: Colors.muted,
+    fontFamily: Fonts.manrope.extraBold,
+    letterSpacing: 1,
+  },
+  listLink: {
+    fontSize: 13,
+    color: Colors.goldLight,
+    fontFamily: Fonts.manrope.bold,
+  },
+  filterRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  filterPill: {
+    borderRadius: 9999,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
     backgroundColor: Colors.cardDark,
     borderWidth: 1,
     borderColor: 'rgba(65,72,67,0.4)',
-    padding: 18,
-    gap: 8,
-    alignItems: 'flex-start',
   },
-  actionIconBg: {
-    width: 48,
-    height: 48,
-    borderRadius: Radii.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
+  filterPillActive: {
+    backgroundColor: Colors.goldLight,
+    borderColor: Colors.goldLight,
   },
-  actionIcon: { fontSize: 24 },
-  actionLabel: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: Colors.greenLight,
-    fontFamily: 'Manrope_500Medium',
-  },
-  actionSub: {
-    fontSize: 12,
-    fontWeight: '400',
+  filterPillText: {
+    fontSize: 14,
     color: Colors.muted,
-    fontFamily: 'Manrope_500Medium',
+    fontFamily: Fonts.manrope.medium,
   },
-  recentSection: { gap: 12 },
-  recentHeader: {
+  filterPillTextActive: {
+    color: 'rgb(67,44,0)',
+    fontFamily: Fonts.manrope.bold,
+  },
+  noticeCard: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    alignItems: 'flex-start',
+    gap: 12,
+    borderRadius: Radii.md,
+    backgroundColor: 'rgba(244,189,97,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(244,189,97,0.2)',
+    padding: 14,
   },
-  recentTitle: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: Colors.muted,
-    fontFamily: 'Manrope_500Medium',
-    letterSpacing: 1,
-  },
-  recentSeeAll: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Colors.goldLight,
-    fontFamily: 'Manrope_500Medium',
+  noticeIcon: { fontSize: 20 },
+  noticeText: {
+    flex: 1,
+    fontSize: 12,
+    color: Colors.cream,
+    fontFamily: Fonts.manrope.medium,
+    lineHeight: 18,
   },
   txList: { gap: 8 },
-  emptyText: {
-    fontSize: 13,
-    color: Colors.muted,
-    fontFamily: 'Manrope_500Medium',
-    textAlign: 'center',
-    paddingVertical: 20,
-  },
   txItem: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -564,31 +610,70 @@ const styles = StyleSheet.create({
     padding: 14,
   },
   txIconBg: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: Colors.darkCard,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  txIcon: { fontSize: 18 },
+  txIcon: { fontSize: 20 },
   txInfo: { flex: 1, gap: 2 },
   txLabel: {
     fontSize: 14,
-    fontWeight: '700',
     color: Colors.greenLight,
-    fontFamily: 'Manrope_500Medium',
+    fontFamily: Fonts.manrope.bold,
+  },
+  txSub: {
+    fontSize: 12,
+    color: Colors.muted,
+    fontFamily: Fonts.manrope.regular,
   },
   txDate: {
-    fontSize: 12,
-    fontWeight: '400',
-    color: Colors.muted,
-    fontFamily: 'Manrope_500Medium',
+    fontSize: 11,
+    color: Colors.dimText,
+    fontFamily: Fonts.manrope.regular,
   },
+  txRight: { alignItems: 'flex-end' },
   txAmount: {
     fontSize: 15,
-    fontWeight: '800',
-    fontFamily: 'Manrope_500Medium',
+    fontFamily: Fonts.manrope.extraBold,
+  },
+  txCurrency: {
+    fontSize: 11,
+    color: Colors.muted,
+    fontFamily: Fonts.manrope.medium,
+  },
+  txBalance: {
+    fontSize: 10,
+    color: Colors.dimText,
+    fontFamily: Fonts.manrope.regular,
+    marginTop: 2,
+  },
+  moreBtn: {
+    height: 52,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: 'rgba(244,189,97,0.4)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  moreBtnText: {
+    fontSize: 14,
+    color: Colors.goldLight,
+    fontFamily: Fonts.manrope.bold,
+  },
+  emptyState: {
+    alignItems: 'center',
+    paddingVertical: 40,
+    gap: 12,
+  },
+  emptyEmoji: { fontSize: 44 },
+  emptyText: {
+    fontSize: 14,
+    color: Colors.muted,
+    fontFamily: Fonts.manrope.medium,
+    textAlign: 'center',
   },
   modalOverlay: {
     flex: 1,
@@ -610,14 +695,13 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     fontSize: 18,
-    fontWeight: '800',
     color: Colors.greenLight,
-    fontFamily: 'Manrope_500Medium',
+    fontFamily: Fonts.manrope.extraBold,
   },
   modalClose: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: 'rgba(169,208,182,0.1)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -640,9 +724,8 @@ const styles = StyleSheet.create({
   },
   payoutAmount: {
     fontSize: 18,
-    fontWeight: '900',
     color: Colors.goldLight,
-    fontFamily: 'Manrope_500Medium',
+    fontFamily: Fonts.manrope.extraBold,
   },
   payoutBadge: {
     borderRadius: 9999,
@@ -654,21 +737,18 @@ const styles = StyleSheet.create({
   payoutBadgePaid: { backgroundColor: 'rgba(39,174,96,0.2)' },
   payoutBadgeText: {
     fontSize: 11,
-    fontWeight: '700',
     color: Colors.cream,
-    fontFamily: 'Manrope_500Medium',
+    fontFamily: Fonts.manrope.bold,
   },
   payoutMeta: {
     fontSize: 12,
-    fontWeight: '400',
     color: Colors.muted,
-    fontFamily: 'Manrope_500Medium',
+    fontFamily: Fonts.manrope.regular,
   },
   payoutReason: {
     fontSize: 12,
-    fontWeight: '600',
     color: Colors.errorLight,
-    fontFamily: 'Manrope_500Medium',
+    fontFamily: Fonts.manrope.semiBold,
     marginTop: 2,
   },
 });

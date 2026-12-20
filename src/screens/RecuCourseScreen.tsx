@@ -71,6 +71,7 @@ export default function RecuCourseScreen() {
     delivery && order && delivery.status !== 'CANCELLED'
       ? Math.max(0, order.deliveryFee - delivery.courierEarningXof)
       : 0;
+  const tip = delivery && delivery.status !== 'CANCELLED' ? (delivery.courierTipXof ?? 0) : 0;
 
   const share = async () => {
     if (!delivery || !order) return;
@@ -84,6 +85,7 @@ export default function RecuCourseScreen() {
       `Frais de livraison : ${fmtXof(order.deliveryFee)}`,
       `Commission Malaw : ${fmtXof(commission)}`,
       `${isDelivered ? 'Gain crédité' : 'Gain prévu'} : ${fmtXof(delivery.courierEarningXof)}`,
+      ...(tip > 0 ? [`Pourboire du client : ${fmtXof(tip)}`] : []),
     ];
     try {
       await Share.share({ message: lines.join('\n') });
@@ -137,6 +139,9 @@ export default function RecuCourseScreen() {
             <Text style={styles.amountDate}>
               Frais de livraison {fmtXof(order.deliveryFee)} − commission Malaw {fmtXof(commission)}
             </Text>
+            {tip > 0 ? (
+              <Text style={styles.amountDate}>+ pourboire du client {fmtXof(tip)}</Text>
+            ) : null}
             {deliveredAt ? <Text style={styles.amountDate}>{deliveredAt}</Text> : null}
           </View>
 
@@ -166,8 +171,9 @@ export default function RecuCourseScreen() {
             </View>
           </View>
 
-          {/* Articles : les seuls détails que le serveur connaît réellement.
-              Ni distance ni durée de préparation ne sont enregistrées. */}
+          {/* Articles transportés, sans leurs prix : le livreur voit sa part
+              de la livraison, pas ce que le client a payé au restaurant. Le
+              total n'arrive que pour une commande en espèces, qu'il encaisse. */}
           {order.items?.length ? (
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>ARTICLES LIVRÉS</Text>
@@ -175,13 +181,14 @@ export default function RecuCourseScreen() {
                 {order.items.map((item, i) => (
                   <View key={item.id} style={[styles.detailRow, i > 0 && styles.detailRowBorder]}>
                     <Text style={styles.detailLabel}>{item.quantity} × {item.name}</Text>
-                    <Text style={styles.detailValue}>{fmtXof(item.unitPrice * item.quantity)}</Text>
                   </View>
                 ))}
-                <View style={[styles.detailRow, styles.detailRowBorder]}>
-                  <Text style={styles.detailLabel}>Total de la commande</Text>
-                  <Text style={styles.detailValue}>{fmtXof(order.total)}</Text>
-                </View>
+                {typeof order.total === 'number' ? (
+                  <View style={[styles.detailRow, styles.detailRowBorder]}>
+                    <Text style={styles.detailLabel}>Encaissé en espèces</Text>
+                    <Text style={styles.detailValue}>{fmtXof(order.total)}</Text>
+                  </View>
+                ) : null}
               </View>
             </View>
           ) : null}

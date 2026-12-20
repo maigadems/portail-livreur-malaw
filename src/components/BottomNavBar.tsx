@@ -1,13 +1,18 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '../constants/theme';
 
-type ActiveTab = 'accueil' | 'livraisons' | 'gains' | 'profil';
+// L'onglet « Livraisons » a été retiré : l'historique des courses est le
+// relevé de la page Gains (chaque course livrée y est une entrée).
+type ActiveTab = 'accueil' | 'gains' | 'profil';
 
 interface BottomNavBarProps {
-  active: ActiveTab;
-  homeScreen?: 'DashboardEnLigne' | 'DashboardHorsLigne';
+  /** Onglet surligné ; absent sur une page qui n'en est pas un (Notifications…). */
+  active?: ActiveTab;
+  /** Conservé pour compatibilité : l'accueil est désormais unique. */
+  homeScreen?: 'DashboardEnLigne';
 }
 
 function IconHome({ color }: { color: string }) {
@@ -15,24 +20,6 @@ function IconHome({ color }: { color: string }) {
     <Text style={{ fontSize: 22, color, lineHeight: 24, includeFontPadding: false }}>
       ⌂
     </Text>
-  );
-}
-
-function IconRoute({ color }: { color: string }) {
-  const s = 1.8;
-  return (
-    <View style={{ width: 24, height: 24 }}>
-      {/* Origin circle */}
-      <View style={{ position: 'absolute', top: 2, left: 3, width: 6, height: 6, borderRadius: 3, borderWidth: s, borderColor: color }} />
-      {/* Destination circle */}
-      <View style={{ position: 'absolute', bottom: 2, right: 3, width: 6, height: 6, borderRadius: 3, borderWidth: s, borderColor: color }} />
-      {/* Vertical segment top */}
-      <View style={{ position: 'absolute', top: 8, left: 5.5, width: s, height: 3, backgroundColor: color, borderRadius: 1 }} />
-      {/* Horizontal segment */}
-      <View style={{ position: 'absolute', top: 11, left: 5.5, right: 5.5, height: s, backgroundColor: color, borderRadius: 1 }} />
-      {/* Vertical segment bottom */}
-      <View style={{ position: 'absolute', bottom: 8, right: 5.5, width: s, height: 3, backgroundColor: color, borderRadius: 1 }} />
-    </View>
   );
 }
 
@@ -69,15 +56,30 @@ function IconUser({ color }: { color: string }) {
   );
 }
 
+/**
+ * Place à réserver en bas d'un contenu défilant pour qu'il ne finisse pas
+ * caché sous la barre flottante (hauteur de la barre + marge + respiration).
+ * À ajouter au `contentContainerStyle` de chaque écran qui l'affiche.
+ */
+export const NAV_BAR_SPACE = 104;
+export const navBarSpace = { paddingBottom: NAV_BAR_SPACE } as const;
+
+/** Écart minimal entre la barre et le bas de l'écran, sans encoche. */
+const FLOAT_GAP = 12;
+
 // Défaut volontairement sur le tableau de bord en ligne : c'est lui qui sait
 // lire l'état réel de disponibilité et rediriger si le livreur est hors
 // ligne. L'inverse renvoyait vers un écran qui ignore l'état du serveur.
+//
+// La barre flotte au-dessus du contenu (position absolue) : le contenu défile
+// dessous, d'où `navBarSpace` dans chaque écran. Elle se cale elle-même
+// au-dessus de la barre système / de l'indicateur d'accueil.
 export default function BottomNavBar({ active, homeScreen = 'DashboardEnLigne' }: BottomNavBarProps) {
   const navigation = useNavigation<any>();
+  const insets = useSafeAreaInsets();
 
   const tabs = [
     { key: 'accueil' as ActiveTab, label: 'Accueil', screen: homeScreen },
-    { key: 'livraisons' as ActiveTab, label: 'Livraisons', screen: 'Historique' },
     { key: 'gains' as ActiveTab, label: 'Gains', screen: 'Wallet' },
     { key: 'profil' as ActiveTab, label: 'Profil', screen: 'Profil' },
   ];
@@ -85,68 +87,84 @@ export default function BottomNavBar({ active, homeScreen = 'DashboardEnLigne' }
   const renderIcon = (key: ActiveTab, color: string, isActive: boolean) => {
     switch (key) {
       case 'accueil':    return <IconHome color={color} />;
-      case 'livraisons': return <IconRoute color={color} />;
       case 'gains':      return <IconWallet color={color} />;
       case 'profil':     return <IconUser color={color} />;
     }
   };
 
   return (
-    <View style={styles.container} accessibilityRole="tablist">
-      {tabs.map((tab) => {
-        const isActive = active === tab.key;
-        const color = isActive ? Colors.gold : 'rgba(245,240,226,0.35)';
-        return (
-          <TouchableOpacity
-            key={tab.key}
-            style={styles.tab}
-            onPress={() => navigation.navigate(tab.screen)}
-            activeOpacity={0.7}
-            hitSlop={{ top: 10, bottom: 10 }}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: isActive }}
-            accessibilityLabel={tab.label}
-          >
-            {renderIcon(tab.key, color, isActive)}
-            <Text style={[styles.label, { color, fontWeight: isActive ? '700' : '400' }]}>
-              {tab.label}
-            </Text>
-            {isActive && <View style={styles.activeDot} />}
-          </TouchableOpacity>
-        );
-      })}
+    <View
+      style={[styles.wrapper, { paddingBottom: Math.max(insets.bottom, FLOAT_GAP) }]}
+      // La bande transparente autour de la barre laisse passer les touches
+      // vers le contenu ; seule la barre elle-même les capte.
+      pointerEvents="box-none"
+    >
+      <View style={styles.bar} accessibilityRole="tablist">
+        {tabs.map((tab) => {
+          const isActive = active === tab.key;
+          const color = isActive ? Colors.goldLight : 'rgba(245,240,226,0.45)';
+          return (
+            <TouchableOpacity
+              key={tab.key}
+              style={[styles.tab, isActive && styles.tabActive]}
+              onPress={() => navigation.navigate(tab.screen)}
+              activeOpacity={0.7}
+              hitSlop={{ top: 6, bottom: 6 }}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: isActive }}
+              accessibilityLabel={tab.label}
+            >
+              {renderIcon(tab.key, color, isActive)}
+              <Text style={[styles.label, { color, fontWeight: isActive ? '700' : '400' }]}>
+                {tab.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  wrapper: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 16,
+  },
+  bar: {
     flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     backgroundColor: Colors.nearBlack,
-    borderTopLeftRadius: 32,
-    borderTopRightRadius: 32,
-    paddingTop: 14,
-    paddingBottom: 28,
-    paddingHorizontal: 24,
-    justifyContent: 'space-around',
-    alignItems: 'flex-start',
+    borderRadius: 28,
+    borderWidth: 1,
+    borderColor: 'rgba(244,189,97,0.18)',
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    // Ombre portée : c'est elle qui détache la barre du contenu qui défile
+    // dessous, sur les écrans clairs comme sombres.
+    shadowColor: '#000',
+    shadowOpacity: 0.35,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 12,
   },
   tab: {
+    flex: 1,
     alignItems: 'center',
-    gap: 4,
-    minWidth: 60,
-    position: 'relative',
+    justifyContent: 'center',
+    gap: 3,
+    minHeight: 52,
+    borderRadius: 20,
+  },
+  tabActive: {
+    backgroundColor: 'rgba(244,189,97,0.14)',
   },
   label: {
     fontSize: 11,
     fontFamily: 'Manrope_500Medium',
-  },
-  activeDot: {
-    position: 'absolute',
-    bottom: -10,
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: Colors.gold,
   },
 });

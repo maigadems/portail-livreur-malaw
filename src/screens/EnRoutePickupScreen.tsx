@@ -1,467 +1,222 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, ScrollView,
-  Dimensions, ActivityIndicator,
+  View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Linking, LayoutChangeEvent,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
-import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { Colors, Radii } from '../constants/theme';
 import LivreurAvatar from '../components/LivreurAvatar';
 import StaticMap from '../components/StaticMap';
 import { useOrder } from '../hooks/useOrder';
 import LoadError from '../components/ui/LoadError';
-import { getRoute, GeoRoute } from '../api/location';
-import { getCurrentPosition } from '../services/locationTracking';
+import { Alert } from '../components/AppAlert';
 import { useCourseGuard } from '../hooks/useCourseGuard';
-
-const { width, height } = Dimensions.get('window');
+import { useLiveRoute } from '../hooks/useLiveRoute';
+import { openNavigation } from '../utils/openNavigation';
 
 type OrderDetail = {
-  restaurant: { name: string; address: string; latitude?: number; longitude?: number };
+  restaurant: {
+    name: string;
+    address: string;
+    addressDetails?: string | null;
+    phone?: string | null;
+    latitude?: number;
+    longitude?: number;
+  };
   items: { name: string; quantity: number }[];
   notes: string | null;
 };
 
+const fmtKm = (km: number) => (km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(1).replace('.', ',')} km`);
+
 export default function EnRoutePickupScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
+  const insets = useSafeAreaInsets();
   const { deliveryId, orderId } = route.params ?? {};
   const { order, loading, error, reload } = useOrder<OrderDetail>(orderId);
-  const [myPos, setMyPos] = useState<{ latitude: number; longitude: number } | null>(null);
-  const [trip, setTrip] = useState<GeoRoute | null>(null);
   useCourseGuard(deliveryId, orderId);
 
-  // Position du livreur, pour cadrer la carte et estimer le trajet.
-  useFocusEffect(useCallback(() => {
-    let active = true;
-    getCurrentPosition().then((p) => { if (active && p) setMyPos(p); });
-    return () => { active = false; };
-  }, []));
+  const dest = order?.restaurant?.latitude != null && order?.restaurant?.longitude != null
+    ? { latitude: order.restaurant.latitude, longitude: order.restaurant.longitude }
+    : null;
+  const { myPos, trip, routeFrom, straightKm } = useLiveRoute(dest);
+  const courierOnMap = routeFrom ?? myPos;
+  const remainingKm = trip && !trip.estimated ? trip.distanceKm : straightKm;
 
-  // Distance et durée réelles jusqu'au restaurant.
-  useEffect(() => {
-    const dest = order?.restaurant;
-    if (!myPos || dest?.latitude == null || dest?.longitude == null) return;
-    let active = true;
-    getRoute(myPos, { latitude: dest.latitude, longitude: dest.longitude })
-      .then((r) => { if (active) setTrip(r); })
-      .catch(() => {});
-    return () => { active = false; };
-  }, [myPos, order?.restaurant?.latitude, order?.restaurant?.longitude]);
+  const [topH, setTopH] = useState(0);
+  const [sheetH, setSheetH] = useState(0);
+  const measure = (set: (n: number) => void) => (e: LayoutChangeEvent) =>
+    set(Math.round(e.nativeEvent.layout.height));
 
-  const itemsSummary = order?.items?.map(i => `${i.name} x${i.quantity}`).join(', ') ?? '';
+  const itemsSummary = order?.items?.map((i) => `${i.quantity}× ${i.name}`).join(', ') ?? '';
+
+  const callRestaurant = () => {
+    const phone = order?.restaurant?.phone;
+    if (!phone) {
+      // Pas de numéro enregistré : le support fait le lien.
+      navigation.navigate('Aide');
+      return;
+    }
+    Linking.openURL(`tel:${phone}`).catch(() => {
+      Alert.alert('Appel impossible', "Le numéro du restaurant n'est pas disponible.");
+    });
+  };
+
+  const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('DashboardEnLigne'));
 
   return (
-    <SafeAreaView style={styles.container}>
-      {/* TopAppBar */}
-      <View style={styles.topBar}>
-        <View style={styles.topBarLeft}>
-          <TouchableOpacity
-            onPress={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('DashboardEnLigne'))}
-            style={styles.backBtn}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Retour"
-          >
-            <Text style={styles.backArrow}>←</Text>
-          </TouchableOpacity>
-          <Text style={styles.stepLabel}>EN ROUTE</Text>
+    <View style={styles.container}>
+      {/* Carte plein écran : livreur (vélo) → restaurant, avec le tracé réel. */}
+      <View style={StyleSheet.absoluteFill}>
+        <StaticMap
+          latitude={courierOnMap?.latitude ?? dest?.latitude}
+          longitude={courierOnMap?.longitude ?? dest?.longitude}
+          toLatitude={courierOnMap ? dest?.latitude : undefined}
+          toLongitude={courierOnMap ? dest?.longitude : undefined}
+          fromIcon={courierOnMap ? 'bicycle' : 'restaurant'}
+          toIcon="restaurant"
+          polyline={trip?.geometry}
+          padding={{ top: topH + 40, right: 48, bottom: sheetH + 40, left: 48 }}
+          label={order?.restaurant?.address ?? 'Itinéraire vers le restaurant'}
+        />
+      </View>
+
+      <View style={[styles.topBar, { paddingTop: insets.top + 8 }]} onLayout={measure(setTopH)}>
+        <TouchableOpacity onPress={goBack} style={styles.backBtn} hitSlop={10} accessibilityRole="button" accessibilityLabel="Retour">
+          <Text style={styles.backArrow}>←</Text>
+        </TouchableOpacity>
+        <View style={styles.topBarCenter}>
+          <Text style={styles.topBarTitle} numberOfLines={1}>{order?.restaurant?.name ?? '…'}</Text>
+          <View style={styles.stepBadge}>
+            <Text style={styles.stepBadgeText}>ÉTAPE 1/2 · RÉCUPÉRATION</Text>
+          </View>
         </View>
         <LivreurAvatar size={40} />
       </View>
 
-      {/* Header info */}
-      <View style={styles.headerInfo}>
-        <View style={styles.headerInfoContent}>
-          <View style={styles.restaurantInfo}>
-            <Text style={styles.restaurantName}>{order?.restaurant?.name ?? '…'}</Text>
-          </View>
-          <View style={styles.stepBadge}>
-            <Text style={styles.stepBadgeText}>ÉTAPE 1/2 ·{'\n'}RÉCUPÉRATION</Text>
-          </View>
+      {(trip || straightKm != null) && (
+        <View style={[styles.tripBadge, { top: topH + 12 }]} pointerEvents="none">
+          <Text style={styles.tripBadgeText}>
+            {remainingKm != null ? fmtKm(remainingKm) : '—'}
+            {trip ? ` · ${trip.durationMin} min` : ''}
+            {trip?.estimated ? ' (estimé)' : ''}
+          </Text>
         </View>
-      </View>
+      )}
 
-      {/* Carte : position du livreur → restaurant */}
-      <View style={styles.mapArea}>
-        <StaticMap
-          latitude={myPos?.latitude ?? order?.restaurant?.latitude}
-          longitude={myPos?.longitude ?? order?.restaurant?.longitude}
-          toLatitude={myPos ? order?.restaurant?.latitude : undefined}
-          toLongitude={myPos ? order?.restaurant?.longitude : undefined}
-          label={order?.restaurant?.address ?? 'Navigation en cours'}
-        />
-        {trip && (
-          <View style={styles.tripBadge}>
-            <Text style={styles.tripBadgeText}>
-              {trip.distanceKm} km · {trip.durationMin} min
-              {trip.estimated ? ' (estimé)' : ''}
-            </Text>
-          </View>
+      <View style={[styles.sheet, { paddingBottom: insets.bottom + 14 }]} onLayout={measure(setSheetH)}>
+        {loading && !order ? (
+          <ActivityIndicator color={Colors.greenLight} style={{ marginVertical: 24 }} />
+        ) : error && !order ? (
+          <LoadError message={error} onRetry={reload} />
+        ) : (
+          <>
+            <View style={styles.restoRow}>
+              <View style={styles.restoLogo}><Text style={{ fontSize: 24 }}>🍽️</Text></View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={styles.restoName} numberOfLines={1}>{order?.restaurant?.name ?? '—'}</Text>
+                <Text style={styles.restoAddress} numberOfLines={2}>
+                  {[order?.restaurant?.address, order?.restaurant?.addressDetails].filter(Boolean).join(' · ')}
+                </Text>
+              </View>
+              <Text style={styles.itemCount}>{order?.items?.length ?? 0}</Text>
+            </View>
+
+            <View style={styles.orderBox}>
+              <Text style={styles.orderText} numberOfLines={3}>🍛 {itemsSummary || '—'}</Text>
+              {order?.notes ? (
+                <Text style={styles.noteText} numberOfLines={3}>💬 {order.notes}</Text>
+              ) : null}
+            </View>
+
+            <View style={styles.actionsRow}>
+              <TouchableOpacity style={styles.actionBtn} onPress={callRestaurant} accessibilityRole="button">
+                <Text style={styles.actionText}>📞 Appeler</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.actionBtn, styles.actionBtnGold]}
+                onPress={() => openNavigation(dest, 'le restaurant')}
+                accessibilityRole="button"
+                accessibilityLabel="Lancer le guidage GPS vers le restaurant"
+              >
+                <Text style={[styles.actionText, styles.actionTextDark]}>🧭 Guidage</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.actionBtn, styles.actionBtnDanger]}
+                onPress={() => navigation.navigate('ProblemePickup', { deliveryId, orderId })}
+                accessibilityRole="button"
+              >
+                <Text style={styles.actionTextDanger}>⚠️ Signaler</Text>
+              </TouchableOpacity>
+            </View>
+
+            <TouchableOpacity
+              style={styles.arrivedBtn}
+              onPress={() => navigation.replace('PickupConfirme', { deliveryId, orderId })}
+              activeOpacity={0.85}
+              accessibilityRole="button"
+            >
+              <Text style={styles.arrivedBtnText}>JE SUIS ARRIVÉ AU RESTAURANT</Text>
+              <Text style={{ color: 'rgb(67,44,0)', fontSize: 18 }}>→</Text>
+            </TouchableOpacity>
+          </>
         )}
       </View>
-
-      {loading && !order ? (
-        <ActivityIndicator color={Colors.greenLight} style={{ marginVertical: 24 }} />
-      ) : error && !order ? (
-        <LoadError message={error} onRetry={reload} style={{ margin: 16 }} />
-      ) : (
-      <>
-      {/* Info card */}
-      <View style={styles.infoCard}>
-        {/* Restaurant header */}
-        <View style={styles.infoCardHeader}>
-          <View style={styles.restaurantLogo}>
-            <View style={styles.restaurantLogoBg}>
-              <Text style={styles.restaurantLogoEmoji}>🍽️</Text>
-            </View>
-            <View style={styles.restaurantLogoInfo}>
-              <Text style={styles.restaurantLogoName}>{order?.restaurant?.name ?? '—'}</Text>
-              <Text style={styles.restaurantLogoSub}>{order?.restaurant?.address ?? ''}</Text>
-            </View>
-          </View>
-          <Text style={styles.itemCount}>{order?.items?.length ?? 0} Items</Text>
-        </View>
-
-        {/* Order details */}
-        <View style={styles.orderDetails}>
-          <View style={styles.orderItem}>
-            <View style={styles.orderItemIcon}>
-              <Text>🍛</Text>
-            </View>
-            <Text style={styles.orderItemText}>{itemsSummary}</Text>
-          </View>
-          {order?.notes ? (
-            <View style={styles.orderNote}>
-              <Text style={styles.orderNoteIcon}>⚠️</Text>
-              <Text style={styles.orderNoteText}>{order.notes}</Text>
-            </View>
-          ) : null}
-        </View>
-      </View>
-
-      {/* Secondary actions */}
-      <View style={styles.secondaryActions}>
-        <TouchableOpacity style={styles.contactBtn} onPress={() => navigation.navigate('Aide')}>
-          <Text style={styles.contactBtnText}>📞 Contacter</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.reportBtn} onPress={() => navigation.navigate('ProblemePickup', { deliveryId, orderId })}>
-          <Text style={styles.reportBtnText}>⚠️ Signaler</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Bottom action */}
-      <LinearGradient
-        colors={['transparent', Colors.nearBlack]}
-        style={styles.bottomArea}
-      >
-        <TouchableOpacity
-          style={styles.arrivedBtn}
-          onPress={() => navigation.replace('PickupConfirme', { deliveryId, orderId })}
-          activeOpacity={0.85}
-        >
-          <View style={styles.arrivedBtnShadow} />
-          <Text style={styles.arrivedBtnText}>JE SUIS ARRIVÉ AU{'\n'}RESTAURANT</Text>
-          <View style={styles.arrivedBtnIcon}>
-            <Text style={{ color: 'rgb(67,44,0)', fontSize: 18 }}>→</Text>
-          </View>
-        </TouchableOpacity>
-      </LinearGradient>
-      </>
-      )}
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.nearBlack,
-  },
+  container: { flex: 1, backgroundColor: Colors.nearBlack },
   topBar: {
-    height: 80,
-    backgroundColor: Colors.darkGreen,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 24,
+    position: 'absolute', top: 0, left: 0, right: 0,
+    backgroundColor: 'rgba(0,18,7,0.86)',
+    flexDirection: 'row', alignItems: 'center',
+    paddingHorizontal: 20, paddingBottom: 12, gap: 12,
+    borderBottomLeftRadius: 24, borderBottomRightRadius: 24,
   },
-  topBarLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 16,
-  },
-  backBtn: {
-    width: 34,
-    height: 28,
-    borderRadius: 9999,
-    justifyContent: 'center',
-  },
-  backArrow: {
-    fontSize: 22,
-    color: Colors.cream,
-    fontWeight: '600',
-  },
-  hamburgerLine: {
-    width: 18,
-    height: 2,
-    backgroundColor: Colors.cream,
-    borderRadius: 1,
-  },
-  stepLabel: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: Colors.cream,
-    fontFamily: 'Manrope_500Medium',
-  },
-  avatarBorder: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    borderWidth: 2,
-    borderColor: Colors.gold,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarInner: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: Colors.darkGreenTint,
-  },
-  headerInfo: {
-    backgroundColor: Colors.darkSurface,
-    paddingHorizontal: 24,
-    paddingVertical: 20,
-  },
-  headerInfoContent: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-  },
-  restaurantInfo: {},
-  restaurantName: {
-    fontSize: 30,
-    fontWeight: '700',
-    color: Colors.greenLight,
-    fontFamily: 'Manrope_500Medium',
-    lineHeight: 36,
-  },
-  stepBadge: {
-    backgroundColor: Colors.goldLight,
-    borderRadius: 9999,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  stepBadgeText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: 'rgb(67,44,0)',
-    fontFamily: 'Manrope_500Medium',
-    lineHeight: 16,
-  },
+  backBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.08)', justifyContent: 'center', alignItems: 'center' },
+  backArrow: { fontSize: 20, color: Colors.cream, fontWeight: '600' },
+  topBarCenter: { flex: 1, gap: 4 },
+  topBarTitle: { fontSize: 16, fontWeight: '800', color: Colors.greenLight, fontFamily: 'Manrope_500Medium' },
+  stepBadge: { backgroundColor: Colors.goldLight, borderRadius: 9999, paddingHorizontal: 10, paddingVertical: 3, alignSelf: 'flex-start' },
+  stepBadgeText: { fontSize: 10, fontWeight: '800', color: 'rgb(67,44,0)', fontFamily: 'Manrope_500Medium' },
   tripBadge: {
-    position: 'absolute',
-    bottom: 12,
-    alignSelf: 'center',
-    borderRadius: 9999,
-    backgroundColor: 'rgba(0,18,7,0.85)',
-    paddingHorizontal: 14,
-    paddingVertical: 7,
+    position: 'absolute', alignSelf: 'center',
+    borderRadius: 9999, backgroundColor: 'rgba(0,18,7,0.88)',
+    paddingHorizontal: 14, paddingVertical: 7,
   },
-  tripBadgeText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Colors.goldLight,
-    fontFamily: 'Manrope_500Medium',
-  },
-  mapArea: {
-    flex: 1,
-    overflow: 'hidden',
-    minHeight: 120,
-    backgroundColor: 'rgba(0,18,7,0.8)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  mapPlaceholder: {
-    alignItems: 'center',
-    gap: 8,
-  },
-  mapEmoji: {
-    fontSize: 48,
-    opacity: 0.3,
-  },
-  mapLabel: {
-    fontSize: 14,
-    color: Colors.muted,
-    fontFamily: 'Manrope_500Medium',
-    opacity: 0.6,
-  },
-  mapSublabel: {
-    fontSize: 12,
-    color: Colors.muted,
-    opacity: 0.4,
-  },
-  infoCard: {
-    marginHorizontal: 24,
-    borderRadius: Radii.xl,
-    backgroundColor: Colors.darkGreen,
-    padding: 20,
-    gap: 16,
-    shadowColor: Colors.white,
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 3,
-  },
-  infoCardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  restaurantLogo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  restaurantLogoBg: {
-    width: 56,
-    height: 56,
-    borderRadius: Radii.md,
+  tripBadgeText: { fontSize: 13, fontWeight: '700', color: Colors.goldLight, fontFamily: 'Manrope_500Medium' },
+  sheet: {
+    position: 'absolute', left: 0, right: 0, bottom: 0,
     backgroundColor: Colors.nearBlack,
-    alignItems: 'center',
-    justifyContent: 'center',
+    borderTopLeftRadius: 28, borderTopRightRadius: 28,
+    paddingHorizontal: 20, paddingTop: 18, gap: 12,
+    shadowColor: '#000', shadowOffset: { width: 0, height: -6 }, shadowOpacity: 0.3, shadowRadius: 12, elevation: 12,
   },
-  restaurantLogoEmoji: {
-    fontSize: 28,
+  restoRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  restoLogo: { width: 46, height: 46, borderRadius: Radii.md, backgroundColor: Colors.darkGreen, alignItems: 'center', justifyContent: 'center' },
+  restoName: { fontSize: 17, fontWeight: '700', color: Colors.greenLight, fontFamily: 'Manrope_500Medium' },
+  restoAddress: { fontSize: 13, color: Colors.muted, fontFamily: 'Manrope_500Medium' },
+  itemCount: { fontSize: 22, fontWeight: '900', color: Colors.goldLight, fontFamily: 'Manrope_500Medium' },
+  orderBox: { borderRadius: Radii.md, backgroundColor: Colors.darkGreen, padding: 12, gap: 8 },
+  orderText: { fontSize: 15, fontWeight: '600', color: Colors.greenLight, fontFamily: 'Manrope_500Medium', lineHeight: 21 },
+  noteText: { fontSize: 14, color: Colors.goldLight, fontFamily: 'Manrope_500Medium', lineHeight: 20 },
+  actionsRow: { flexDirection: 'row', gap: 8 },
+  actionBtn: {
+    flex: 1, height: 50, borderRadius: Radii.md,
+    borderWidth: 1, borderColor: Colors.greenMid, backgroundColor: Colors.darkGreen,
+    alignItems: 'center', justifyContent: 'center',
   },
-  restaurantLogoInfo: {
-    gap: 4,
-  },
-  restaurantLogoName: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: Colors.greenLight,
-    fontFamily: 'Manrope_500Medium',
-  },
-  restaurantLogoSub: {
-    fontSize: 12,
-    color: Colors.muted,
-    fontFamily: 'Manrope_500Medium',
-  },
-  itemCount: {
-    fontSize: 24,
-    fontWeight: '900',
-    color: Colors.goldLight,
-    fontFamily: 'Manrope_500Medium',
-  },
-  orderDetails: {
-    borderRadius: Radii.md,
-    backgroundColor: Colors.nearBlack,
-    padding: 16,
-    gap: 12,
-  },
-  orderItem: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-  },
-  orderItemIcon: {
-    width: 20,
-    height: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  orderItemText: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: Colors.greenLight,
-    fontFamily: 'Manrope_500Medium',
-    lineHeight: 26,
-  },
-  orderNote: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  orderNoteIcon: {
-    fontSize: 18,
-  },
-  orderNoteText: {
-    fontSize: 16,
-    fontWeight: '500',
-    color: Colors.goldLight,
-    fontFamily: 'Manrope_500Medium',
-  },
-  secondaryActions: {
-    flexDirection: 'row',
-    gap: 16,
-    marginHorizontal: 24,
-    marginTop: 16,
-  },
-  contactBtn: {
-    flex: 1,
-    height: 64,
-    borderRadius: Radii.md,
-    borderWidth: 2,
-    borderColor: Colors.greenLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  contactBtnText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: Colors.greenLight,
-    fontFamily: 'Manrope_500Medium',
-  },
-  reportBtn: {
-    flex: 1,
-    height: 64,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.errorBg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  reportBtnText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: 'rgb(255,218,214)',
-    fontFamily: 'Manrope_500Medium',
-  },
-  bottomArea: {
-    paddingHorizontal: 24,
-    paddingTop: 24,
-    paddingBottom: 16,
-  },
+  actionBtnGold: { backgroundColor: Colors.goldLight, borderColor: Colors.goldLight },
+  actionBtnDanger: { backgroundColor: Colors.errorBg, borderColor: Colors.errorBg },
+  actionText: { fontSize: 14, fontWeight: '700', color: Colors.greenLight, fontFamily: 'Manrope_500Medium' },
+  actionTextDark: { color: 'rgb(67,44,0)' },
+  actionTextDanger: { fontSize: 14, fontWeight: '700', color: 'rgb(255,218,214)', fontFamily: 'Manrope_500Medium' },
   arrivedBtn: {
-    height: 80,
-    borderRadius: Radii.xl,
-    backgroundColor: Colors.goldLight,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 16,
-    overflow: 'hidden',
+    height: 62, borderRadius: Radii.xl, backgroundColor: Colors.goldLight,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12,
   },
-  arrivedBtnShadow: {
-    position: 'absolute',
-    inset: 0,
-    backgroundColor: Colors.white,
-    opacity: 0.08,
-  },
-  arrivedBtnText: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: 'rgb(67,44,0)',
-    fontFamily: 'Manrope_500Medium',
-    textAlign: 'center',
-    lineHeight: 28,
-  },
-  arrivedBtnIcon: {
-    width: 20,
-    height: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  arrivedBtnText: { fontSize: 16, fontWeight: '800', color: 'rgb(67,44,0)', fontFamily: 'Manrope_500Medium' },
 });

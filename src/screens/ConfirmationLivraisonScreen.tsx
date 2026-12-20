@@ -72,6 +72,7 @@ export default function ConfirmationLivraisonScreen() {
   const remaining = activeDeliveries.filter((d) => d.id !== deliveryId);
   const duration = formatDuration(delivery?.createdAt, delivery?.deliveredAt);
   const fee = delivery?.courierEarningXof;
+  const tip = delivery?.courierTipXof ?? 0;
 
   return (
     <SafeAreaView style={styles.container}>
@@ -110,7 +111,10 @@ export default function ConfirmationLivraisonScreen() {
               {typeof fee === 'number' ? (
                 <View style={styles.earningsDisplay}>
                   <Text style={styles.earningsLabel}>Gains de cette course</Text>
-                  <Text style={styles.earningsValue}>{fmtXof(fee)}</Text>
+                  <Text style={styles.earningsValue}>{fmtXof(fee + tip)}</Text>
+                  {tip > 0 ? (
+                    <Text style={styles.earningsLabel}>dont {fmtXof(tip)} de pourboire</Text>
+                  ) : null}
                 </View>
               ) : null}
 
@@ -150,7 +154,7 @@ export default function ConfirmationLivraisonScreen() {
               </View>
               <TouchableOpacity
                 style={styles.returnBtn}
-                onPress={() => goHome(navigation, 'DashboardEnLigne', { name: 'MesCourses' })}
+                onPress={() => goHome(navigation, { name: 'MesCourses' })}
                 activeOpacity={0.85}
               >
                 <View style={styles.returnBtnShadow} />

@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "jest",
-    "check": "npm run typecheck && npm run lint && npm test"
+    "check": "npm run typecheck && npm run lint && npm test",
+    "postinstall": "patch-package"
   },
   "jest": {
     "preset": "jest-expo",
@@ -33,11 +34,12 @@
   "dependencies": {
     "@expo-google-fonts/epilogue": "^0.4.2",
     "@expo-google-fonts/manrope": "^0.4.2",
+    "@expo/metro-runtime": "~58.0.19",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-community/netinfo": "12.0.1",
     "@react-navigation/bottom-tabs": "^6.6.1",
     "@react-navigation/native": "^6.1.18",
-    "@react-navigation/stack": "^6.4.1",
+    "@react-navigation/stack": "6.4.1",
     "babel-preset-expo": "~58.0.0",
     "expo": "~58.0.23",
     "expo-constants": "~58.0.15",
@@ -56,6 +58,7 @@
     "react-native-gesture-handler": "~3.3.0",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.30.1",
+    "react-native-web": "^0.21.4",
     "socket.io-client": "^4.8.3"
   },
   "devDependencies": {
@@ -67,6 +70,7 @@
     "eslint-config-expo": "~58.0.4",
     "jest": "~30.5.2",
     "jest-expo": "~58.0.14",
+    "patch-package": "^8.0.1",
     "typescript": "~6.0.3"
   }
 }

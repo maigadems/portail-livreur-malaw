@@ -1,0 +1,141 @@
+diff --git a/node_modules/@react-navigation/stack/lib/commonjs/views/Stack/Card.js b/node_modules/@react-navigation/stack/lib/commonjs/views/Stack/Card.js
+index 80c49c8..49a00e6 100644
+--- a/node_modules/@react-navigation/stack/lib/commonjs/views/Stack/Card.js
++++ b/node_modules/@react-navigation/stack/lib/commonjs/views/Stack/Card.js
+@@ -169,17 +169,10 @@ class Card extends React.Component {
+     const pointerEvents = enabled ? 'box-none' : 'none';
+     (_this$ref$current = this.ref.current) === null || _this$ref$current === void 0 ? void 0 : _this$ref$current.setPointerEvents(pointerEvents);
+   };
+-  handleStartInteraction = () => {
+-    if (this.interactionHandle === undefined) {
+-      this.interactionHandle = _reactNative.InteractionManager.createInteractionHandle();
+-    }
+-  };
+-  handleEndInteraction = () => {
+-    if (this.interactionHandle !== undefined) {
+-      _reactNative.InteractionManager.clearInteractionHandle(this.interactionHandle);
+-      this.interactionHandle = undefined;
+-    }
+-  };
++  // InteractionManager was removed from React Native (0.80+): nothing can
++  // wait on these handles any more, so they are no-ops.
++  handleStartInteraction = () => {};
++  handleEndInteraction = () => {};
+   handleGestureStateChange = _ref5 => {
+     let {
+       nativeEvent
+diff --git a/node_modules/@react-navigation/stack/lib/commonjs/views/Stack/CardSheet.js b/node_modules/@react-navigation/stack/lib/commonjs/views/Stack/CardSheet.js
+index 15b7e4a..4fa2203 100644
+--- a/node_modules/@react-navigation/stack/lib/commonjs/views/Stack/CardSheet.js
++++ b/node_modules/@react-navigation/stack/lib/commonjs/views/Stack/CardSheet.js
+@@ -36,7 +36,9 @@ var _default = /*#__PURE__*/React.forwardRef(function CardSheet(_ref, ref) {
+     }
+     const width = document.body.clientWidth;
+     const height = document.body.clientHeight;
+-    setFill(width === layout.width && height === layout.height);
++    // Malaw : ne jamais laisser la page (body) défiler. Le body est en overflow:hidden
++    // (reset Expo) ; la carte garde donc sa hauteur d'écran et ce sont les ScrollView qui défilent.
++    void width; void height; setFill(false);
+   }, [layout.height, layout.width]);
+   return /*#__PURE__*/React.createElement(_reactNative.View, _extends({}, rest, {
+     pointerEvents: pointerEvents,
+diff --git a/node_modules/@react-navigation/stack/lib/module/views/Stack/Card.js b/node_modules/@react-navigation/stack/lib/module/views/Stack/Card.js
+index 2ea2ef1..c359edc 100644
+--- a/node_modules/@react-navigation/stack/lib/module/views/Stack/Card.js
++++ b/node_modules/@react-navigation/stack/lib/module/views/Stack/Card.js
+@@ -1,7 +1,7 @@
+ function _extends() { _extends = Object.assign ? Object.assign.bind() : function (target) { for (var i = 1; i < arguments.length; i++) { var source = arguments[i]; for (var key in source) { if (Object.prototype.hasOwnProperty.call(source, key)) { target[key] = source[key]; } } } return target; }; return _extends.apply(this, arguments); }
+ import Color from 'color';
+ import * as React from 'react';
+-import { Animated, InteractionManager, Platform, StyleSheet, View } from 'react-native';
++import { Animated, Platform, StyleSheet, View } from 'react-native';
+ import { forModalPresentationIOS } from '../../TransitionConfigs/CardStyleInterpolators';
+ import CardAnimationContext from '../../utils/CardAnimationContext';
+ import getDistanceForDirection from '../../utils/getDistanceForDirection';
+@@ -160,17 +160,10 @@ export default class Card extends React.Component {
+     const pointerEvents = enabled ? 'box-none' : 'none';
+     (_this$ref$current = this.ref.current) === null || _this$ref$current === void 0 ? void 0 : _this$ref$current.setPointerEvents(pointerEvents);
+   };
+-  handleStartInteraction = () => {
+-    if (this.interactionHandle === undefined) {
+-      this.interactionHandle = InteractionManager.createInteractionHandle();
+-    }
+-  };
+-  handleEndInteraction = () => {
+-    if (this.interactionHandle !== undefined) {
+-      InteractionManager.clearInteractionHandle(this.interactionHandle);
+-      this.interactionHandle = undefined;
+-    }
+-  };
++  // InteractionManager was removed from React Native (0.80+): nothing can
++  // wait on these handles any more, so they are no-ops.
++  handleStartInteraction = () => {};
++  handleEndInteraction = () => {};
+   handleGestureStateChange = _ref5 => {
+     let {
+       nativeEvent
+diff --git a/node_modules/@react-navigation/stack/lib/module/views/Stack/CardSheet.js b/node_modules/@react-navigation/stack/lib/module/views/Stack/CardSheet.js
+index 1efed10..dbe5d43 100644
+--- a/node_modules/@react-navigation/stack/lib/module/views/Stack/CardSheet.js
++++ b/node_modules/@react-navigation/stack/lib/module/views/Stack/CardSheet.js
+@@ -28,7 +28,9 @@ export default /*#__PURE__*/React.forwardRef(function CardSheet(_ref, ref) {
+     }
+     const width = document.body.clientWidth;
+     const height = document.body.clientHeight;
+-    setFill(width === layout.width && height === layout.height);
++    // Malaw : ne jamais laisser la page (body) défiler. Le body est en overflow:hidden
++    // (reset Expo) ; la carte garde donc sa hauteur d'écran et ce sont les ScrollView qui défilent.
++    void width; void height; setFill(false);
+   }, [layout.height, layout.width]);
+   return /*#__PURE__*/React.createElement(View, _extends({}, rest, {
+     pointerEvents: pointerEvents,
+diff --git a/node_modules/@react-navigation/stack/src/views/Stack/Card.tsx b/node_modules/@react-navigation/stack/src/views/Stack/Card.tsx
+index af9cbbd..60802e2 100644
+--- a/node_modules/@react-navigation/stack/src/views/Stack/Card.tsx
++++ b/node_modules/@react-navigation/stack/src/views/Stack/Card.tsx
+@@ -2,7 +2,6 @@ import Color from 'color';
+ import * as React from 'react';
+ import {
+   Animated,
+-  InteractionManager,
+   Platform,
+   StyleProp,
+   StyleSheet,
+@@ -245,18 +244,11 @@ export default class Card extends React.Component<Props> {
+     this.ref.current?.setPointerEvents(pointerEvents);
+   };
+ 
+-  private handleStartInteraction = () => {
+-    if (this.interactionHandle === undefined) {
+-      this.interactionHandle = InteractionManager.createInteractionHandle();
+-    }
+-  };
++  // InteractionManager was removed from React Native (0.80+): nothing can
++  // wait on these handles any more, so they are no-ops.
++  private handleStartInteraction = () => {};
+ 
+-  private handleEndInteraction = () => {
+-    if (this.interactionHandle !== undefined) {
+-      InteractionManager.clearInteractionHandle(this.interactionHandle);
+-      this.interactionHandle = undefined;
+-    }
+-  };
++  private handleEndInteraction = () => {};
+ 
+   private handleGestureStateChange = ({
+     nativeEvent,
+diff --git a/node_modules/@react-navigation/stack/src/views/Stack/CardSheet.tsx b/node_modules/@react-navigation/stack/src/views/Stack/CardSheet.tsx
+index 9bf66b8..2ee9670 100644
+--- a/node_modules/@react-navigation/stack/src/views/Stack/CardSheet.tsx
++++ b/node_modules/@react-navigation/stack/src/views/Stack/CardSheet.tsx
+@@ -38,7 +38,9 @@ export default React.forwardRef<CardSheetRef, Props>(function CardSheet(
+     const width = document.body.clientWidth;
+     const height = document.body.clientHeight;
+ 
+-    setFill(width === layout.width && height === layout.height);
++    // Malaw : ne jamais laisser la page (body) défiler. Le body est en overflow:hidden
++    // (reset Expo) ; la carte garde donc sa hauteur d'écran et ce sont les ScrollView qui défilent.
++    void width; void height; setFill(false);
+   }, [layout.height, layout.width]);
+ 
+   return (

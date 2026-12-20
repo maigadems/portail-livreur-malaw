@@ -30,18 +30,30 @@ export type LedgerEntryType =
   | 'CASH_COLLECTED'
   | 'WITHDRAWAL'
   | 'WITHDRAWAL_REVERSAL'
-  | 'ADJUSTMENT';
+  | 'ADJUSTMENT'
+  | 'CUSTOMER_REFUND'
+  | 'TIP'
+  | 'PAYMENT_FEE';
 
 export type Wallet = {
   balanceXof: number;
   pendingXof: number;
   lifetimeEarnedXof: number;
+  /** Cumul des entrées / des sorties (positif). Absents d'un serveur pas encore mis à jour. */
+  totalInXof?: number;
+  totalOutXof?: number;
   currency: string;
   minWithdrawalXof: number;
   fees: Record<PayoutMethod, number>;
   payoutMethod: PayoutMethod | null;
   payoutNumber: string | null;
   pendingPayoutCount: number;
+  /** Phase 4.2 : versements automatiques par lot (chaque vendredi). */
+  batchesEnabled?: boolean;
+  intervalDays?: number;
+  nextBatchAt?: string | null;
+  /** Phase 4.4 : frais d'un paiement anticipé (Instant Pay), en %. */
+  instantPayFeePct?: number;
 };
 
 export type LedgerEntry = {
@@ -69,7 +81,15 @@ export type Payout = {
   rejectionReason: string | null;
   paidAt: string | null;
   createdAt: string;
+  instant?: boolean;
+  instantFeeXof?: number;
+  batchId?: string | null;
 };
+
+/** Frais Instant Pay d'un montant, arrondis au franc (même règle que l'API). */
+export function instantPayFee(amountXof: number, pct: number): number {
+  return Math.max(0, Math.round((amountXof * pct) / 100));
+}
 
 /** Libellés affichés, du point de vue du livreur. */
 export const PAYOUT_STATUS_LABELS: Record<PayoutStatus, string> = {
@@ -116,6 +136,7 @@ export function requestPayout(input: {
   amountXof: number;
   method: PayoutMethod;
   destination: string;
+  instant?: boolean;
 }): Promise<Payout> {
   return api('/couriers/me/payouts', { method: 'POST', body: input });
 }

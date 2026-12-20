@@ -254,14 +254,8 @@ export default function StatutDocumentsScreen() {
         </View>
       </ScrollView>
 
-      {uploading && (
-        <View style={styles.uploadOverlay}>
-          <ActivityIndicator color={Colors.cream} size="large" />
-          <Text style={styles.uploadOverlayText}>Envoi de votre pièce…</Text>
-          <Text style={styles.uploadOverlaySub}>Ne quittez pas l'écran.</Text>
-        </View>
-      )}
-
+      {/* Pendant l'envoi, la feuille reste au premier plan avec son
+          indicateur et bloque l'écran derrière elle. */}
       <DocumentUploadSheet
         type={sheetType}
         onClose={() => setSheetType(null)}
@@ -486,29 +480,6 @@ const styles = StyleSheet.create({
     color: Colors.muted,
     fontFamily: 'Manrope_500Medium',
     textDecorationLine: 'underline',
-  },
-  uploadOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(3,23,12,0.88)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-  },
-  uploadOverlayText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: Colors.cream,
-    fontFamily: 'Manrope_500Medium',
-  },
-  uploadOverlaySub: {
-    fontSize: 13,
-    color: Colors.cream,
-    opacity: 0.7,
-    fontFamily: 'Manrope_500Medium',
   },
   infoNoteIcon: { fontSize: 14 },
   infoNoteText: {

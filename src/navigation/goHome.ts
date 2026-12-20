@@ -11,15 +11,15 @@
  */
 type Nav = { reset: (state: { index: number; routes: { name: string; params?: object }[] }) => void };
 
-type Dashboard = 'DashboardEnLigne' | 'DashboardHorsLigne';
-
-/** Remplace toute la pile par le tableau de bord, éventuellement suivi d'un écran. */
+/**
+ * Remplace toute la pile par l'accueil, éventuellement suivi d'un écran.
+ * L'accueil est le même en service et hors service.
+ */
 export function goHome(
   navigation: Nav,
-  dashboard: Dashboard = 'DashboardEnLigne',
   then?: { name: string; params?: object },
 ): void {
-  const routes: { name: string; params?: object }[] = [{ name: dashboard }];
+  const routes: { name: string; params?: object }[] = [{ name: 'DashboardEnLigne' }];
   if (then) routes.push(then);
   navigation.reset({ index: routes.length - 1, routes });
 }
@@ -31,7 +31,10 @@ const NOT_RESTORED = new Set([
   'RefusCandidature', 'ModalDeconnexion',
 ]);
 
-let pending: { userId: string | null; routes: { name: string; params?: object }[] } | null = null;
+/** Anciennes pages : accueil hors ligne, pause, livraisons, relevé séparé. */
+const REMOVED_ROUTES = new Set(['DashboardHorsLigne', 'Pause', 'Historique', 'Transactions']);
+
+let pending:{ userId: string | null; routes: { name: string; params?: object }[] } | null = null;
 
 /**
  * Appelé par la modale « session expirée » : mémorise la pile en cours (et le
@@ -61,9 +64,11 @@ export function finishLogin(navigation: Nav, home: string, userId: string | null
     navigation.reset({ index: 0, routes: [{ name: home }] });
     return;
   }
-  const first = saved.routes[0].name;
-  const routes = first === 'DashboardEnLigne' || first === 'DashboardHorsLigne'
-    ? saved.routes
-    : [{ name: 'DashboardEnLigne' }, ...saved.routes];
+  // Écrans retirés de l'app : une pile mémorisée avant la mise à jour ne
+  // doit pas tenter de les rouvrir (la navigation planterait).
+  const kept = saved.routes.filter((r) => !REMOVED_ROUTES.has(r.name));
+  const routes = kept[0]?.name === 'DashboardEnLigne'
+    ? kept
+    : [{ name: 'DashboardEnLigne' }, ...kept];
   navigation.reset({ index: routes.length - 1, routes });
 }

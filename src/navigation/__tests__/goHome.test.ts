@@ -22,7 +22,7 @@ describe('goHome', () => {
 
   it('place la liste des courses au-dessus du tableau de bord', () => {
     const n = nav();
-    goHomeModule.goHome(n, 'DashboardEnLigne', { name: 'MesCourses' });
+    goHomeModule.goHome(n, { name: 'MesCourses' });
     expect(n.reset).toHaveBeenCalledWith({
       index: 1,
       routes: [{ name: 'DashboardEnLigne' }, { name: 'MesCourses' }],

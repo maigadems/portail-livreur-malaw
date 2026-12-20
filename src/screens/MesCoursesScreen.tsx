@@ -13,7 +13,8 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native';
 
 import { Colors, Radii } from '../constants/theme';
 import LoadError from '../components/ui/LoadError';
-import BottomNavBar from '../components/BottomNavBar';
+import BottomNavBar, { navBarSpace } from '../components/BottomNavBar';
+import AppHeader from '../components/AppHeader';
 import { useCourse } from '../context/CourseContext';
 import { ActiveDelivery } from '../api/deliveries';
 
@@ -74,14 +75,8 @@ export default function MesCoursesScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn} hitSlop={8} accessibilityRole="button" accessibilityLabel="Retour">
-          <Text style={styles.backArrow}>←</Text>
-        </TouchableOpacity>
-        <Text style={styles.topBarTitle}>Mes courses</Text>
-        <View style={{ width: 34 }} />
-      </View>
+    <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
+      <AppHeader back title="Mes courses" />
 
       {loading ? (
         <ActivityIndicator color={Colors.greenMid} style={{ marginTop: 40 }} />
@@ -89,7 +84,7 @@ export default function MesCoursesScreen() {
         <LoadError message="Impossible de charger vos courses." onRetry={onRefresh} style={{ margin: 16 }} />
       ) : (
         <ScrollView
-          contentContainerStyle={styles.scroll}
+          contentContainerStyle={[styles.scroll, navBarSpace]}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
@@ -173,7 +168,7 @@ export default function MesCoursesScreen() {
         </ScrollView>
       )}
 
-      <BottomNavBar active="livraisons" />
+      <BottomNavBar active="accueil" />
     </SafeAreaView>
   );
 }

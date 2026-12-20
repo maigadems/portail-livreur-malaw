@@ -70,7 +70,7 @@ export default function DetailLivraisonScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Historique'))} style={styles.backBtn} hitSlop={8} accessibilityRole="button" accessibilityLabel="Retour">
+        <TouchableOpacity onPress={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Wallet'))} style={styles.backBtn} hitSlop={8} accessibilityRole="button" accessibilityLabel="Retour">
           <Text style={styles.backArrow}>←</Text>
         </TouchableOpacity>
         <Text style={styles.topBarTitle}>Détail livraison</Text>
@@ -133,14 +133,14 @@ export default function DetailLivraisonScreen() {
             </View>
           </View>
 
-          {/* Articles */}
+          {/* Articles à transporter, sans prix : le serveur ne les envoie plus
+              au livreur (il voit sa part, pas le prix des plats). */}
           {delivery.order.items?.length ? (
             <View style={styles.card}>
               <Text style={styles.cardTitle}>Commande</Text>
               {delivery.order.items.map((it) => (
                 <View key={it.id} style={styles.itemRow}>
                   <Text style={styles.itemName}>{it.quantity}× {it.name}</Text>
-                  <Text style={styles.itemPrice}>{fmt(it.unitPrice * it.quantity)} FCFA</Text>
                 </View>
               ))}
               {delivery.order.notes ? (
@@ -155,6 +155,9 @@ export default function DetailLivraisonScreen() {
             <Text style={styles.earningValue}>
               {fmt(delivery.courierEarningXof)} FCFA
             </Text>
+            {(delivery.courierTipXof ?? 0) > 0 ? (
+              <Text style={styles.earningLabel}>+ {fmt(delivery.courierTipXof ?? 0)} FCFA DE POURBOIRE</Text>
+            ) : null}
           </View>
 
           {/* Signalement rattaché à CETTE course — le service client la

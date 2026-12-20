@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator,
-  Modal, TextInput, KeyboardAvoidingView, Platform,
+  TextInput, KeyboardAvoidingView, Platform, Animated, BackHandler, Keyboard,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -73,37 +73,64 @@ type UploadSheetProps = {
  * Feuille de dépôt d'une pièce : date d'expiration, numéro, puis source du
  * fichier. Partagée avec StatutDocumentsScreen pour le renouvellement d'une
  * pièce en activité — même geste, même validation, un seul code.
+ *
+ * Montée à neuf à chaque ouverture (rendu conditionnel) : la date d'un permis
+ * ne se retrouve jamais pré-remplie sur une assurance.
  */
-export function DocumentUploadSheet({ type, onClose, onUploaded, onBusyChange }: UploadSheetProps) {
+export function DocumentUploadSheet(props: UploadSheetProps) {
+  if (!props.type) return null;
+  return <UploadSheet key={props.type} {...props} type={props.type} />;
+}
+
+/**
+ * Pas de <Modal> native ici, volontairement : sur iOS, l'appareil photo et la
+ * galerie se présentent par-dessus la vue au premier plan. Une Modal en train
+ * de se fermer (ou le clavier numérique en train de partir) fait échouer
+ * cette présentation sans erreur — la promesse du sélecteur ne se résout
+ * jamais et l'écran reste figé. Une feuille dessinée dans l'écran laisse le
+ * sélecteur s'ouvrir normalement, et l'alerte d'erreur (elle-même une Modal)
+ * s'affiche sans concurrence.
+ */
+function UploadSheet({ type, onClose, onUploaded, onBusyChange }: UploadSheetProps & { type: DocumentType }) {
   const [expiry, setExpiry] = useState('');
   const [reference, setReference] = useState('');
   const [phase, setPhase] = useState<'idle' | 'picking' | 'uploading'>('idle');
-  // La feuille se cache pendant le choix du fichier : sur iOS, ouvrir
-  // l'appareil photo par-dessus une Modal React Native échoue (« already
-  // presenting »). Elle réapparaît si le livreur annule ou si l'envoi échoue,
-  // avec sa saisie intacte.
-  const [hidden, setHidden] = useState(false);
+  // Verrou synchrone : deux appuis rapprochés ne lancent pas deux sélecteurs.
+  const busyRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; });
 
-  // Champs remis à zéro à chaque ouverture : la date d'un permis ne doit pas
-  // se retrouver pré-remplie sur une assurance.
+  const [appear] = useState(() => new Animated.Value(0));
   useEffect(() => {
-    if (type) {
-      setExpiry('');
-      setReference('');
-      setPhase('idle');
-      setHidden(false);
-    }
-  }, [type]);
+    Animated.timing(appear, { toValue: 1, duration: 200, useNativeDriver: true }).start();
+  }, [appear]);
 
-  if (!type) return null;
+  // Bouton retour Android : ferme la feuille au lieu de quitter l'écran,
+  // et ne fait rien pendant un envoi.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!busyRef.current) onCloseRef.current();
+      return true;
+    });
+    return () => sub.remove();
+  }, []);
 
   const meta = DOCUMENT_LABELS[type];
   const needsExpiry = EXPIRING_TYPES.includes(type);
   const hasReference = REFERENCED_TYPES.includes(type);
   const busy = phase !== 'idle';
 
+  const close = () => {
+    if (busyRef.current) return;
+    Keyboard.dismiss();
+    onClose();
+  };
+
   const run = async (pick: () => Promise<string | null>) => {
-    if (busy) return;
+    if (busyRef.current) return;
+    // Le clavier numérique d'iOS n'a pas de touche « OK » : on le ferme
+    // nous-mêmes avant d'ouvrir l'appareil photo.
+    Keyboard.dismiss();
 
     let expiresAt: string | undefined;
     if (needsExpiry) {
@@ -121,15 +148,12 @@ export function DocumentUploadSheet({ type, onClose, onUploaded, onBusyChange }:
       expiresAt = iso;
     }
 
+    busyRef.current = true;
     setPhase('picking');
-    setHidden(true);
+    let done = false;
     try {
       const dataUrl = await pick();
-      if (!dataUrl) {
-        setPhase('idle');
-        setHidden(false);
-        return;
-      }
+      if (!dataUrl) return; // annulé : la feuille reste ouverte, saisie intacte
       setPhase('uploading');
       onBusyChange(true);
       // La pièce part sur le service d'hébergement, en accès restreint :
@@ -142,24 +166,22 @@ export function DocumentUploadSheet({ type, onClose, onUploaded, onBusyChange }:
         expiresAt,
         reference: reference.trim() || undefined,
       });
-      onUploaded();
-      onClose();
+      done = true;
     } catch (e: any) {
-      setHidden(false);
       Alert.alert('Document', e?.message ?? "Impossible d'envoyer ce document.");
     } finally {
+      busyRef.current = false;
       setPhase('idle');
       onBusyChange(false);
+    }
+    if (done) {
+      onUploaded();
+      onClose();
     }
   };
 
   return (
-    <Modal
-      transparent
-      animationType="slide"
-      visible={!hidden}
-      onRequestClose={() => { if (!busy) onClose(); }}
-    >
+    <Animated.View style={[StyleSheet.absoluteFill, { opacity: appear }]} accessibilityViewIsModal>
       <KeyboardAvoidingView
         style={sheetStyles.overlay}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -167,83 +189,103 @@ export function DocumentUploadSheet({ type, onClose, onUploaded, onBusyChange }:
         <TouchableOpacity
           style={StyleSheet.absoluteFill}
           activeOpacity={1}
-          onPress={() => { if (!busy) onClose(); }}
+          onPress={close}
+          accessibilityLabel="Fermer"
         />
-        <View style={sheetStyles.sheet}>
-          <View style={sheetStyles.handle} />
-          <Text style={sheetStyles.title}>{meta.icon}  {meta.label}</Text>
-          <Text style={sheetStyles.sub}>{meta.sub}</Text>
+        <Animated.View
+          style={[
+            sheetStyles.sheet,
+            { transform: [{ translateY: appear.interpolate({ inputRange: [0, 1], outputRange: [60, 0] }) }] },
+          ]}
+        >
+          <ScrollView
+            bounces={false}
+            // Un appui sur un bouton passe même clavier ouvert ; un appui
+            // ailleurs dans la feuille ferme le clavier.
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={sheetStyles.sheetContent}
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={sheetStyles.handle} />
+            <Text style={sheetStyles.title}>{meta.icon}  {meta.label}</Text>
+            <Text style={sheetStyles.sub}>{meta.sub}</Text>
 
-          {needsExpiry && (
-            <View style={sheetStyles.field}>
-              <Text style={sheetStyles.label}>Date d'expiration de la pièce *</Text>
-              <TextInput
-                style={sheetStyles.input}
-                value={expiry}
-                onChangeText={(t) => setExpiry(formatDateInput(t))}
-                placeholder="JJ/MM/AAAA"
-                placeholderTextColor={Colors.dimText}
-                keyboardType="number-pad"
-                maxLength={10}
-                editable={!busy}
-              />
-              <Text style={sheetStyles.hint}>
-                Elle sera signalée à renouveler dans « Mes documents » 30 jours avant cette date.
-              </Text>
-            </View>
-          )}
-
-          {hasReference && (
-            <View style={sheetStyles.field}>
-              <Text style={sheetStyles.label}>Numéro de la pièce (facultatif)</Text>
-              <TextInput
-                style={sheetStyles.input}
-                value={reference}
-                onChangeText={setReference}
-                placeholder="Ex. 1 234 5678 90123"
-                placeholderTextColor={Colors.dimText}
-                autoCapitalize="characters"
-                maxLength={60}
-                editable={!busy}
-              />
-            </View>
-          )}
-
-          {phase === 'uploading' ? (
-            <View style={sheetStyles.uploading}>
-              <ActivityIndicator color={Colors.darkGreen} />
-              <Text style={sheetStyles.uploadingText}>
-                Envoi en cours… Ne quittez pas l'écran.
-              </Text>
-            </View>
-          ) : (
-            <View style={sheetStyles.actions}>
-              <TouchableOpacity
-                style={[sheetStyles.actionBtn, busy && sheetStyles.disabled]}
-                onPress={() => run(captureDocument)}
-                disabled={busy}
-                activeOpacity={0.85}
-              >
-                <Text style={sheetStyles.actionText}>📷  Prendre en photo</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[sheetStyles.actionBtn, sheetStyles.actionBtnAlt, busy && sheetStyles.disabled]}
-                onPress={() => run(pickDocumentFromLibrary)}
-                disabled={busy}
-                activeOpacity={0.85}
-              >
-                <Text style={[sheetStyles.actionText, sheetStyles.actionTextAlt]}>
-                  🖼️  Choisir dans la galerie
+            {needsExpiry && (
+              <View style={sheetStyles.field}>
+                <Text style={sheetStyles.label}>Date d'expiration de la pièce *</Text>
+                <TextInput
+                  style={sheetStyles.input}
+                  value={expiry}
+                  onChangeText={(t) => setExpiry(formatDateInput(t))}
+                  placeholder="JJ/MM/AAAA"
+                  placeholderTextColor={Colors.dimText}
+                  keyboardType="number-pad"
+                  maxLength={10}
+                  editable={!busy}
+                />
+                <Text style={sheetStyles.hint}>
+                  Elle sera signalée à renouveler dans « Mes documents » 30 jours avant cette date.
                 </Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={sheetStyles.cancel} onPress={onClose} disabled={busy}>
-                <Text style={sheetStyles.cancelText}>Annuler</Text>
-              </TouchableOpacity>
-            </View>
-          )}
-        </View>
+              </View>
+            )}
+
+            {hasReference && (
+              <View style={sheetStyles.field}>
+                <Text style={sheetStyles.label}>Numéro de la pièce (facultatif)</Text>
+                <TextInput
+                  style={sheetStyles.input}
+                  value={reference}
+                  onChangeText={setReference}
+                  placeholder="Ex. 1 234 5678 90123"
+                  placeholderTextColor={Colors.dimText}
+                  autoCapitalize="characters"
+                  maxLength={60}
+                  editable={!busy}
+                />
+              </View>
+            )}
+
+            {phase === 'uploading' ? (
+              <View style={sheetStyles.uploading}>
+                <ActivityIndicator color={Colors.darkGreen} />
+                <Text style={sheetStyles.uploadingText}>
+                  Envoi en cours… Ne quittez pas l'écran.
+                </Text>
+              </View>
+            ) : phase === 'picking' ? (
+              <View style={sheetStyles.uploading}>
+                <ActivityIndicator color={Colors.darkGreen} />
+                <Text style={sheetStyles.uploadingText}>Préparation de la photo…</Text>
+              </View>
+            ) : (
+              <View style={sheetStyles.actions}>
+                <TouchableOpacity
+                  style={[sheetStyles.actionBtn, busy && sheetStyles.disabled]}
+                  onPress={() => run(captureDocument)}
+                  disabled={busy}
+                  activeOpacity={0.85}
+                >
+                  <Text style={sheetStyles.actionText}>📷  Prendre en photo</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[sheetStyles.actionBtn, sheetStyles.actionBtnAlt, busy && sheetStyles.disabled]}
+                  onPress={() => run(pickDocumentFromLibrary)}
+                  disabled={busy}
+                  activeOpacity={0.85}
+                >
+                  <Text style={[sheetStyles.actionText, sheetStyles.actionTextAlt]}>
+                    🖼️  Choisir dans la galerie
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={sheetStyles.cancel} onPress={close} disabled={busy}>
+                  <Text style={sheetStyles.cancelText}>Annuler</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </ScrollView>
+        </Animated.View>
       </KeyboardAvoidingView>
-    </Modal>
+    </Animated.View>
   );
 }
 
@@ -558,15 +600,8 @@ export default function DocumentsScreen() {
         </View>
       </ScrollView>
 
-      {/* Voile d'attente pendant l'envoi : l'écran est figé, c'est voulu. */}
-      {uploading && (
-        <View style={styles.uploadOverlay} pointerEvents="auto">
-          <ActivityIndicator color={Colors.cream} size="large" />
-          <Text style={styles.uploadOverlayText}>Envoi de votre pièce…</Text>
-          <Text style={styles.uploadOverlaySub}>Ne quittez pas l'écran.</Text>
-        </View>
-      )}
-
+      {/* Pendant l'envoi, la feuille reste au premier plan avec son
+          indicateur et bloque l'écran derrière elle. */}
       <DocumentUploadSheet
         type={sheetType}
         onClose={() => setSheetType(null)}
@@ -587,6 +622,10 @@ const sheetStyles = StyleSheet.create({
     backgroundColor: Colors.cream,
     borderTopLeftRadius: Radii.xxl,
     borderTopRightRadius: Radii.xxl,
+    // Avec le clavier ouvert, la feuille défile au lieu de sortir de l'écran.
+    maxHeight: '92%',
+  },
+  sheetContent: {
     paddingHorizontal: 24,
     paddingTop: 12,
     paddingBottom: 36,
@@ -977,29 +1016,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: Colors.cream,
-    fontFamily: 'Manrope_500Medium',
-  },
-  uploadOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(26,61,43,0.85)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-  },
-  uploadOverlayText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: Colors.cream,
-    fontFamily: 'Manrope_500Medium',
-  },
-  uploadOverlaySub: {
-    fontSize: 13,
-    color: Colors.cream,
-    opacity: 0.7,
     fontFamily: 'Manrope_500Medium',
   },
 });

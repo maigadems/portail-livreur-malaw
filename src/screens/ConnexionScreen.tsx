@@ -120,7 +120,7 @@ export default function ConnexionScreen() {
 
             {unreachable ? (
               <TouchableOpacity
-                onPress={() => goHome(navigation, 'DashboardHorsLigne')}
+                onPress={() => goHome(navigation)}
                 style={styles.notFoundBtn}
                 accessibilityRole="button"
               >

@@ -110,7 +110,10 @@ export async function getStoredUser<T = Record<string, unknown>>(): Promise<T | 
 const ACCOUNT_KEYS = [
   '@malaw-livreur/currentDeliveryId',
   '@malaw-livreur/ignoredDeliveries',
+  // Ancien écran Pause (retiré) : purgé chez ceux qui l'avaient encore.
   '@malaw-livreur/pauseUntil',
+  // Choix « masquer le solde » de l'accueil.
+  '@malaw-livreur/hideBalance',
 ];
 
 export async function clearSession() {

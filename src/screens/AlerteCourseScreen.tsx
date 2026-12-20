@@ -5,9 +5,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { Colors, Radii } from '../constants/theme';
-import BottomNavBar from '../components/BottomNavBar';
-import MalawLogo from '../components/MalawLogo';
-import LivreurAvatar from '../components/LivreurAvatar';
+import BottomNavBar, { NAV_BAR_SPACE } from '../components/BottomNavBar';
+import AppHeader from '../components/AppHeader';
 import StaticMap from '../components/StaticMap';
 import { me } from '../api/auth';
 import { getDelivery, assignDelivery, DeliveryDetail, MAX_ACTIVE_DELIVERIES } from '../api/deliveries';
@@ -31,7 +30,9 @@ const ALERT_SECONDS = 30;
 type AlerteParams = {
   deliveryId: string;
   orderId: string;
-  earnings: number;
+  /** Gain net annoncé par le temps réel ; le détail de la course fait foi. */
+  netEarnings?: number;
+  tipXof?: number;
   distanceKm?: number;
 };
 
@@ -193,23 +194,18 @@ export default function AlerteCourseScreen() {
 
   const restaurant = detail?.order.restaurant;
   const address = detail?.order.deliveryAddress;
-  // Gain net seulement : l'événement temps réel ne porte que les frais bruts
-  // (`params.earnings`), commission non déduite — on attend le détail.
-  const fee = detail?.courierEarningXof ?? null;
+  // Gain net : celui du détail fait foi ; en attendant, celui de l'annonce
+  // temps réel (déjà net de commission), pour décider sans attendre.
+  const fee = detail?.courierEarningXof ?? params?.netEarnings ?? null;
+  const tip = detail?.courierTipXof ?? params?.tipXof ?? 0;
   const distanceKm = params?.distanceKm;
   const hasCoords =
     restaurant?.latitude != null && restaurant?.longitude != null
     && address?.latitude != null && address?.longitude != null;
 
   return (
-    <SafeAreaView style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <MalawLogo size={40} />
-        </View>
-        <LivreurAvatar size={40} />
-      </View>
+    <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
+      <AppHeader title="Nouvelle course" />
 
       <View style={styles.mapBg}>
         {/* Carte réelle entre le restaurant et le client dès que les
@@ -219,6 +215,9 @@ export default function AlerteCourseScreen() {
           longitude={hasCoords ? restaurant!.longitude : null}
           toLatitude={hasCoords ? address!.latitude : null}
           toLongitude={hasCoords ? address!.longitude : null}
+          fromIcon="restaurant"
+          toIcon="home"
+          padding={{ top: 60, right: 40, bottom: 60, left: 40 }}
           label="Dakar, Sénégal"
           style={styles.map}
         />
@@ -254,6 +253,9 @@ export default function AlerteCourseScreen() {
                 <Text style={styles.earningsValue}>—</Text>
               )}
             </View>
+            {tip > 0 ? (
+              <Text style={styles.earningsLabel}>+ {fmt(tip)} FCFA de pourboire du client</Text>
+            ) : null}
           </View>
 
           {/* Distance : seulement si le serveur l'a calculée (position du
@@ -313,7 +315,9 @@ export default function AlerteCourseScreen() {
                 activeOpacity={0.85}
                 accessibilityRole="button"
                 accessibilityLabel={
-                  fee != null ? `Accepter la course, gain ${fmt(fee)} francs CFA` : 'Accepter la course'
+                  fee != null
+              ? `Accepter la course, gain ${fmt(fee)} francs CFA${tip > 0 ? ` plus ${fmt(tip)} de pourboire` : ''}`
+              : 'Accepter la course'
                 }
                 accessibilityState={{ disabled: busy != null || loading, busy: busy === 'accept' }}
               >
@@ -385,7 +389,8 @@ const styles = StyleSheet.create({
   },
   alertCard: {
     position: 'absolute',
-    bottom: 16,
+    // Au-dessus de la barre de navigation flottante, qui recouvre le bas de la carte.
+    bottom: NAV_BAR_SPACE - 16,
     left: 16,
     right: 16,
     borderRadius: 28,

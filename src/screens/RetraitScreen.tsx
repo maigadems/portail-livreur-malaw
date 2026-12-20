@@ -9,7 +9,7 @@ import { Colors, Radii } from '../constants/theme';
 import LoadError, { unavailable } from '../components/ui/LoadError';
 import { Alert } from '../components/AppAlert';
 import {
-  getWallet, listPayouts, requestPayout, cancelPayout,
+  getWallet, listPayouts, requestPayout, cancelPayout, instantPayFee,
   Wallet, Payout, PayoutMethod,
   PAYOUT_METHOD_LABELS, PAYOUT_STATUS_LABELS, isCancellable,
 } from '../api/wallet';
@@ -49,6 +49,8 @@ export default function RetraitScreen() {
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<PayoutMethod>('WAVE');
   const [destination, setDestination] = useState('');
+  // Phase 4.4 : paiement anticipé, hors lot, moyennant des frais.
+  const [instant, setInstant] = useState(false);
   // Une fois la demande acceptée par le serveur, on affiche SA réponse :
   // aucun identifiant ni statut n'est fabriqué côté application.
   const [created, setCreated] = useState<Payout | null>(null);
@@ -82,11 +84,14 @@ export default function RetraitScreen() {
   const fee = wallet?.fees?.[method] ?? 0;
 
   const numAmount = parseInt(amount.replace(/\s/g, ''), 10) || 0;
-  const net = Math.max(0, numAmount - fee);
+  const instantPct = wallet?.instantPayFeePct ?? 3;
+  const instantFee = instant ? instantPayFee(numAmount, instantPct) : 0;
+  const net = Math.max(0, numAmount - fee - instantFee);
+  const nextBatch = wallet?.batchesEnabled && wallet.nextBatchAt ? wallet.nextBatchAt : null;
   const destinationDigits = destination.replace(/\D/g, '');
   const destinationOk =
     method === 'BANK_TRANSFER' ? destination.trim().length >= 6 : destinationDigits.length >= 9;
-  const amountOk = numAmount >= minimum && numAmount <= balance && numAmount > fee;
+  const amountOk = numAmount >= minimum && numAmount <= balance && numAmount > fee + instantFee;
   const valid = !!wallet && amountOk && destinationOk && !submitting;
 
   const presets = [5000, 10000, 20000].filter((p) => p >= minimum && p <= balance);
@@ -99,6 +104,7 @@ export default function RetraitScreen() {
         amountXof: numAmount,
         method,
         destination: method === 'BANK_TRANSFER' ? destination.trim() : destinationDigits,
+        ...(instant ? { instant: true } : {}),
       });
       setCreated(payout);
     } catch (e: any) {
@@ -141,16 +147,21 @@ export default function RetraitScreen() {
         <Text style={styles.successTitle}>Demande enregistrée</Text>
         <Text style={styles.successDesc}>
           Votre demande de {fmt(created.amountXof)} FCFA vers {PAYOUT_METHOD_LABELS[created.method]}
-          {' '}({created.destination}) a bien été reçue. Elle doit être examinée par l'équipe Malaw
-          avant le virement. Vous serez notifié dès qu'elle sera traitée.
+          {' '}({created.destination}) a bien été reçue.{' '}
+          {created.instant
+            ? "Instant Pay : elle passe en tête de la file de l'équipe Malaw."
+            : nextBatch
+              ? `Elle sera versée avec le prochain versement automatique, le ${fmtDate(nextBatch)}.`
+              : "Elle doit être examinée par l'équipe Malaw avant le virement."}{' '}
+          Vous serez notifié dès qu'elle sera traitée.
         </Text>
         <View style={styles.refCard}>
           <Text style={styles.refLabel}>IDENTIFIANT DE LA DEMANDE</Text>
           <Text style={styles.refValue}>{created.id}</Text>
           <Text style={styles.refStatus}>{PAYOUT_STATUS_LABELS[created.status]}</Text>
-          {created.feeXof > 0 && (
+          {created.feeXof + (created.instantFeeXof ?? 0) > 0 && (
             <Text style={styles.refNet}>
-              Frais {fmt(created.feeXof)} FCFA · vous recevrez {fmt(created.netXof)} FCFA
+              Frais {fmt(created.feeXof + (created.instantFeeXof ?? 0))} FCFA · vous recevrez {fmt(created.netXof)} FCFA
             </Text>
           )}
         </View>
@@ -256,6 +267,44 @@ export default function RetraitScreen() {
         </View>
 
         <View style={styles.methodSection}>
+          <Text style={styles.sectionLabel}>QUAND</Text>
+          <View style={styles.methodList}>
+            <TouchableOpacity
+              style={[styles.methodItem, !instant && styles.methodItemSelected]}
+              onPress={() => setInstant(false)}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: !instant }}
+            >
+              <Text style={styles.methodIcon}>📅</Text>
+              <View style={styles.methodText}>
+                <Text style={styles.methodLabel}>{nextBatch ? 'Versement du vendredi' : 'Versement standard'}</Text>
+                <Text style={styles.methodSub}>
+                  {nextBatch ? `Le ${fmtDate(nextBatch)} · sans frais supplémentaires` : 'Après validation par Malaw'}
+                </Text>
+              </View>
+              <View style={[styles.radio, !instant && styles.radioSelected]}>
+                {!instant && <View style={styles.radioDot} />}
+              </View>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.methodItem, instant && styles.methodItemSelected]}
+              onPress={() => setInstant(true)}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: instant }}
+            >
+              <Text style={styles.methodIcon}>⚡</Text>
+              <View style={styles.methodText}>
+                <Text style={styles.methodLabel}>Instant Pay</Text>
+                <Text style={styles.methodSub}>Tout de suite · frais de {instantPct} %</Text>
+              </View>
+              <View style={[styles.radio, instant && styles.radioSelected]}>
+                {instant && <View style={styles.radioDot} />}
+              </View>
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        <View style={styles.methodSection}>
           <Text style={styles.sectionLabel}>MOYEN DE VERSEMENT</Text>
           <View style={styles.methodList}>
             {availableMethods.map((m) => (
@@ -308,6 +357,12 @@ export default function RetraitScreen() {
               <Text style={styles.summaryRowLabel}>Frais de traitement</Text>
               <Text style={styles.summaryRowValue}>{fee === 0 ? 'Gratuit' : `${fmt(fee)} FCFA`}</Text>
             </View>
+            {instant && (
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryRowLabel}>Instant Pay ({instantPct} %)</Text>
+                <Text style={styles.summaryRowValue}>{fmt(instantFee)} FCFA</Text>
+              </View>
+            )}
             <View style={styles.summaryDivider} />
             <View style={styles.summaryRow}>
               <Text style={styles.summaryRowLabelBold}>Vous recevrez</Text>
@@ -327,21 +382,25 @@ export default function RetraitScreen() {
                     {PAYOUT_METHOD_LABELS[p.method]} · {p.destination}
                   </Text>
                   <Text style={styles.pendingMeta}>
+                    {p.instant ? 'Instant Pay · ' : p.batchId ? 'Lot du vendredi · ' : ''}
                     {PAYOUT_STATUS_LABELS[p.status]} · demandé le {fmtDate(p.createdAt)}
                   </Text>
                 </View>
-                <TouchableOpacity
-                  style={styles.cancelBtn}
-                  onPress={() => askCancel(p)}
-                  disabled={cancellingId !== null}
-                  activeOpacity={0.85}
-                >
-                  {cancellingId === p.id ? (
-                    <ActivityIndicator color={Colors.errorLight} size="small" />
-                  ) : (
-                    <Text style={styles.cancelBtnText}>Annuler</Text>
-                  )}
-                </TouchableOpacity>
+                {/* Pris dans un lot en validation : il n'est plus annulable. */}
+                {!p.batchId && (
+                  <TouchableOpacity
+                    style={styles.cancelBtn}
+                    onPress={() => askCancel(p)}
+                    disabled={cancellingId !== null}
+                    activeOpacity={0.85}
+                  >
+                    {cancellingId === p.id ? (
+                      <ActivityIndicator color={Colors.errorLight} size="small" />
+                    ) : (
+                      <Text style={styles.cancelBtnText}>Annuler</Text>
+                    )}
+                  </TouchableOpacity>
+                )}
               </View>
             ))}
           </View>

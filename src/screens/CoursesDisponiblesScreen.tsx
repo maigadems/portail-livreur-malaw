@@ -43,16 +43,9 @@ export default function CoursesDisponiblesScreen() {
       setCourierId(user?.id ?? '');
       // Exclut les courses que ce livreur a ignorées (choix local persistant).
       const ignored = await getIgnoredIds();
-      const visible = items.filter((d) => !ignored.includes(d.id));
-      // Les plus récentes en premier. Le backend renvoie createdAt ; certaines
-      // réponses peuvent être re-triées par distance côté serveur, on force
-      // donc l'ordre chronologique ici pour cette page "Voir tout".
-      const sorted = [...visible].sort((a, b) => {
-        const ta = a.createdAt ? Date.parse(a.createdAt) : 0;
-        const tb = b.createdAt ? Date.parse(b.createdAt) : 0;
-        return tb - ta;
-      });
-      setDeliveries(sorted);
+      // Ordre du serveur, identique à l'accueil : la plus ancienne prête
+      // d'abord, puis la plus proche parmi celles qui attendent autant.
+      setDeliveries(items.filter((d) => !ignored.includes(d.id)));
       setLoadError(null);
     } catch (e: any) {
       // Pas de liste vide : elle se lirait « aucune course à proximité ».

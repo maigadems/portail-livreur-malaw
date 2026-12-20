@@ -5,7 +5,9 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { Colors, Fonts, Radii } from '../constants/theme';
-import BottomNavBar from '../components/BottomNavBar';
+import BottomNavBar, { navBarSpace } from '../components/BottomNavBar';
+import AppHeader from '../components/AppHeader';
+import HomeHeaderActions from '../components/HomeHeaderActions';
 import LivreurAvatar from '../components/LivreurAvatar';
 import { getProfile, CourierProfile } from '../api/couriers';
 import { updateProfile } from '../api/auth';
@@ -88,9 +90,9 @@ export default function ProfilScreen() {
       badge: docsState === 'attention' ? '!' : null,
       status: docsState === 'ok' ? 'ok' : null,
     },
-    { label: 'Wallet & paiements', icon: '💳', screen: 'Wallet', badge: null, status: null },
+    // L'historique des courses est le relevé de la page Gains.
+    { label: 'Gains & historique', icon: '💳', screen: 'Wallet', badge: null, status: null },
     { label: 'Mes évaluations', icon: '⭐', screen: 'Evaluations', badge: null, status: null },
-    { label: 'Historique', icon: '📋', screen: 'Historique', badge: null, status: null },
     { label: 'Mes signalements', icon: '🛟', screen: 'Litige', badge: null, status: null },
     { label: 'Notifications', icon: '🔔', screen: 'Notifications', badge: unreadBadge, status: null },
     { label: 'Paramètres', icon: '⚙️', screen: 'Parametres', badge: null, status: null },
@@ -98,18 +100,12 @@ export default function ProfilScreen() {
   ];
 
   return (
-    <SafeAreaView style={styles.container}>
-      {/* TopAppBar */}
-      <View style={styles.topBar}>
-        <View style={styles.topBarLeft}>
-          <Text style={styles.pageTitle}>Mon profil</Text>
-        </View>
-        <LivreurAvatar size={40} uri={avatarUrl} />
-      </View>
+    <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
+      <AppHeader title="Mon profil" right={<HomeHeaderActions />} />
 
       <ScrollView
         style={styles.scrollArea}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, navBarSpace]}
         showsVerticalScrollIndicator={false}
       >
         {loadError ? (

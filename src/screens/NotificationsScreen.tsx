@@ -8,11 +8,11 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 
 import { Colors, Radii } from '../constants/theme';
 import LoadError, { unavailable } from '../components/ui/LoadError';
-import BottomNavBar from '../components/BottomNavBar';
-import LivreurAvatar from '../components/LivreurAvatar';
+import BottomNavBar, { navBarSpace } from '../components/BottomNavBar';
+import AppHeader from '../components/AppHeader';
 import { Alert } from '../components/AppAlert';
 import {
-  listNotifications, markRead, markAllRead, removeNotification,
+  listNotifications, markRead, markAllRead, removeNotification, clearNotifications,
   filterNotifications, AppNotification, NotificationFilter,
 } from '../api/notifications';
 
@@ -37,6 +37,8 @@ function canonicalType(type: string): string {
   if (t.includes('delivery_cancelled')) return 'delivery_cancelled';
   if (t.includes('kyc')) return 'kyc_decision';
   if (t.startsWith('payout')) return 'payout_processed';
+  // Remboursement client retenu sur le solde (livreur en faute, phase 2.4).
+  if (t.includes('refund_charged')) return 'refund_charged';
   if (t.includes('dispute')) return 'dispute_resolved';
   if (t.includes('review')) return 'review_received';
   return 'system';
@@ -49,6 +51,7 @@ const ICONS: Record<string, { icon: string; bg: string }> = {
   kyc_decision: { icon: '📄', bg: 'rgb(57,55,45)' },
   dispute_resolved: { icon: '🛠️', bg: 'rgb(57,55,45)' },
   payout_processed: { icon: '💰', bg: Colors.darkGreen },
+  refund_charged: { icon: '↩️', bg: 'rgba(192,57,43,0.25)' },
   review_received: { icon: '⭐', bg: Colors.goldLight },
   system: { icon: 'ℹ️', bg: 'rgb(57,55,45)' },
 };
@@ -66,13 +69,15 @@ function routeFor(n: AppNotification): { screen: string; params?: object } | nul
     case 'delivery_cancelled':
       return { screen: 'MesCourses' };
     case 'payout_processed':
+    case 'refund_charged':
       return { screen: 'Wallet' };
     case 'kyc_decision':
       return { screen: 'StatutDocuments' };
     case 'review_received':
       return { screen: 'Evaluations' };
     case 'dispute_resolved':
-      return orderId ? { screen: 'Historique' } : null;
+      // Litige tranché : la réponse est dans les signalements du livreur.
+      return orderId ? { screen: 'Litige' } : null;
     default:
       return null;
   }
@@ -169,6 +174,31 @@ export default function NotificationsScreen() {
     }
   };
 
+  const onClearAll = () => {
+    if (items.length === 0) return;
+    Alert.alert(
+      'Effacer l’historique',
+      'Toutes vos notifications seront supprimées. Cette action est définitive.',
+      [
+        { text: 'Annuler', style: 'cancel' },
+        {
+          text: 'Tout effacer',
+          style: 'destructive',
+          onPress: async () => {
+            const previous = items;
+            setItems([]);
+            try {
+              await clearNotifications();
+            } catch (e: any) {
+              setItems(previous);
+              Alert.alert('Effacement impossible', e?.message ?? 'Réessayez dans un instant.');
+            }
+          },
+        },
+      ],
+    );
+  };
+
   // `filterNotifications` travaille sur les familles : on lui passe une copie
   // normalisée, puis on retient les notifications d'origine correspondantes.
   const keptIds = new Set(
@@ -180,21 +210,22 @@ export default function NotificationsScreen() {
   const visible = items.filter((n) => keptIds.has(n.id));
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.topBar}>
-        <LivreurAvatar size={40} />
-      </View>
+    <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
+      <AppHeader back title="Notifications" />
 
       <ScrollView
         style={styles.scrollArea}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, navBarSpace]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.goldLight} />
         }
       >
         <View style={styles.header}>
-          <Text style={styles.pageTitle}>Notifications</Text>
+          {/* Le titre est dans l'en-tête ; ici, l'état du fil. */}
+          <Text style={styles.unreadSummary}>
+            {unread === 0 ? 'Tout est lu' : `${unread} non lue${unread > 1 ? 's' : ''}`}
+          </Text>
           <TouchableOpacity onPress={onMarkAll} disabled={unread === 0 || markingAll}>
             {markingAll ? (
               <ActivityIndicator color={Colors.goldLight} size="small" />
@@ -205,6 +236,16 @@ export default function NotificationsScreen() {
             )}
           </TouchableOpacity>
         </View>
+
+        {items.length > 0 && (
+          <TouchableOpacity
+            onPress={onClearAll}
+            style={styles.clearBtn}
+            accessibilityRole="button"
+          >
+            <Text style={styles.clearBtnText}>🗑 Effacer l’historique</Text>
+          </TouchableOpacity>
+        )}
 
         {/* Filtres */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
@@ -322,7 +363,7 @@ export default function NotificationsScreen() {
         )}
       </ScrollView>
 
-      <BottomNavBar active="livraisons" homeScreen="DashboardEnLigne" />
+      <BottomNavBar />
     </SafeAreaView>
   );
 }
@@ -352,8 +393,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'flex-start',
   },
-  pageTitle: {
-    fontSize: 30,
+  unreadSummary: {
+    fontSize: 15,
     fontWeight: '700',
     color: Colors.greenLight,
     fontFamily: 'Manrope_500Medium',
@@ -365,6 +406,13 @@ const styles = StyleSheet.create({
     fontFamily: 'Manrope_500Medium',
     textAlign: 'right',
     lineHeight: 20,
+  },
+  clearBtn: { alignSelf: 'flex-start', paddingVertical: 6, marginTop: -8 },
+  clearBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: Colors.errorLight,
+    fontFamily: 'Manrope_500Medium',
   },
   filterPills: {
     flexDirection: 'row',

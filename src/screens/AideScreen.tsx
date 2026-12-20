@@ -6,15 +6,15 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { Colors, Radii } from '../constants/theme';
-import BottomNavBar from '../components/BottomNavBar';
-import MalawLogo from '../components/MalawLogo';
-import LivreurAvatar from '../components/LivreurAvatar';
+import BottomNavBar, { navBarSpace } from '../components/BottomNavBar';
+import AppHeader from '../components/AppHeader';
 import { Alert } from '../components/AppAlert';
 
-// À RENSEIGNER par l'équipe : numéro WhatsApp / téléphone du support livreur,
-// au format international avec le « + ». Tant qu'il n'est pas renseigné, les
-// boutons de contact préviennent le livreur au lieu d'ouvrir un faux numéro.
-const SUPPORT_PHONE = '+221XXXXXXXXX';
+// Numéro WhatsApp / téléphone du support livreur, au format international avec
+// le « + », fourni au build par `EXPO_PUBLIC_SUPPORT_PHONE` (fichier `.env` ou
+// variables d'environnement EAS). Sans lui, les boutons de contact préviennent
+// le livreur au lieu d'ouvrir un faux numéro.
+const SUPPORT_PHONE = (process.env.EXPO_PUBLIC_SUPPORT_PHONE ?? '').replace(/\s+/g, '');
 
 // Le numéro est considéré comme renseigné dès qu'il ne contient plus le
 // gabarit « X » : on évite d'ouvrir WhatsApp sur une adresse invalide.
@@ -152,21 +152,12 @@ export default function AideScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      {/* TopAppBar */}
-      <View style={styles.topBar}>
-        <View style={styles.topBarLeft}>
-          <MalawLogo size={40} />
-        </View>
-        <View style={styles.topBarRight}>
-          <Text style={styles.aideLabel}>Aide</Text>
-          <LivreurAvatar size={40} />
-        </View>
-      </View>
+    <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
+      <AppHeader back title="Aide" />
 
       <ScrollView
         style={styles.scrollArea}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, navBarSpace]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
